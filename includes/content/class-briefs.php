@@ -336,7 +336,7 @@ final class Briefs {
 			if ( is_array( $r ) && ! empty( $r['phrase'] ) && ! empty( $r['provider'] ) && ! empty( $r['date'] ) ) {
 				$n = Keywords::norm( $r['phrase'] );
 				$add( $r['phrase'], 'provider' );
-				$out[ $n ]['provider'] = array( 'name' => sanitize_text_field( $r['provider'] ), 'date' => sanitize_text_field( $r['date'] ), 'volume' => isset( $r['volume'] ) && is_numeric( $r['volume'] ) ? (int) $r['volume'] : null, 'difficulty' => isset( $r['difficulty'] ) && is_numeric( $r['difficulty'] ) ? (int) $r['difficulty'] : null );
+				$out[ $n ]['provider'] = array( 'name' => sanitize_text_field( $r['provider'] ), 'date' => sanitize_text_field( $r['date'] ), 'volume' => isset( $r['volume'] ) && is_numeric( $r['volume'] ) ? (int) $r['volume'] : null, 'difficulty' => isset( $r['difficulty'] ) && is_numeric( $r['difficulty'] ) ? (int) $r['difficulty'] : null, 'position' => isset( $r['position'] ) && is_numeric( $r['position'] ) ? round( (float) $r['position'], 1 ) : null );
 			}
 		}
 
@@ -350,7 +350,7 @@ final class Briefs {
 				}
 			}
 		}
-		return array( 'items' => array_values( $out ), 'notes' => $notes, 'sources' => self::sources() );
+		return array( 'items' => array_values( $out ), 'notes' => $notes, 'sources' => self::sources(), 'services' => Keyword_Data::ready() );
 	}
 
 	private static function site_queries( $seed ) {

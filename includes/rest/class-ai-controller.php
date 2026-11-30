@@ -136,6 +136,10 @@ final class AI_Controller {
 							if ( ! is_array( $j ) || empty( $j['client_email'] ) || empty( $j['private_key'] ) ) {
 								return new \WP_Error( 'seo_suite_ai_badkey', __( 'Paste the full service account JSON file (it must contain client_email and private_key).', 'seo-suite' ), array( 'status' => 400 ) );
 							}
+						} elseif ( 'dataforseo' === $p ) {
+							if ( ! preg_match( '/^\S+:\S{6,}$/', $key ) ) {
+								return new \WP_Error( 'seo_suite_ai_badkey', __( 'Enter the API login and API password of the keyword service with a colon between them.', 'seo-suite' ), array( 'status' => 400 ) );
+							}
 						} elseif ( strlen( $key ) < 20 || preg_match( '/\s/', $key ) ) {
 							return new \WP_Error( 'seo_suite_ai_badkey', __( 'That does not look like a valid API key.', 'seo-suite' ), array( 'status' => 400 ) );
 						}

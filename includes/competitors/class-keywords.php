@@ -414,6 +414,7 @@ final class Keywords {
 		}
 		// phpcs:enable
 		$items = array();
+		$kd    = \SEO_Suite\Content\Keyword_Data::of( array_column( $rows, 'term' ) );
 		foreach ( $rows as $r ) {
 			$o       = isset( $own[ $r['term'] ] ) ? $own[ $r['term'] ] : null;
 			$items[] = array(
@@ -424,9 +425,10 @@ final class Keywords {
 				'intent'      => self::intent( $r['term'] ),
 				'own'         => $o ? array( 'pages' => (int) $o['n'], 'where' => self::locations( $o['loc'] ), 'title' => wp_strip_all_tags( get_the_title( (int) $o['id'] ) ), 'edit' => (string) get_edit_post_link( (int) $o['id'], 'raw' ) ) : null,
 				'gsc'         => self::own_data( $r['term'] ),
+				'provider'    => isset( $kd[ $r['term'] ] ) ? $kd[ $r['term'] ] : null,
 			);
 		}
-		return array( 'items' => $items, 'total' => $tot, 'per' => $per );
+		return array( 'items' => $items, 'total' => $tot, 'per' => $per, 'services' => \SEO_Suite\Content\Keyword_Data::ready() );
 	}
 
 	/** Pages that use a phrase. */

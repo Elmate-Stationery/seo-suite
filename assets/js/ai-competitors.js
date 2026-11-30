@@ -119,6 +119,22 @@
 
 	/* Changes ------------------------------------------------------------------ */
 
+	/** What the AI wrote about a change, or a button to ask it. */
+	function explain( c ) {
+		var box = h( 'div' ), msg = kit.msgEl();
+		function draw( n ) {
+			box.textContent = '';
+			if ( n ) {
+				box.appendChild( h( 'div', { 'class': 'seo-ai-old', text: __( 'AI note: ' ) + ( n.summary || __( 'nothing that can be stated from the data' ) ) + ( n.matters ? ' ' + n.matters : '' ) } ) );
+				if ( n.opportunity ) { box.appendChild( h( 'div', { 'class': 'seo-ai-old', text: __( 'An opportunity was added. It waits for your decision.' ) } ) ); }
+			} else if ( ui.cfg.configured && [ 'content', 'title', 'h1', 'meta', 'new_page', 'new_product', 'new_category' ].indexOf( c.kind ) !== -1 ) {
+				box.appendChild( kit.action( __( 'Explain with AI' ), 'competitors/changes/' + c.id + '/explain', {}, draw, msg ) );
+				box.appendChild( msg );
+			}
+		}
+		draw( c.note );
+		return box;
+	}
 	function changeRow( c ) {
 		var more = null;
 		if ( c.added.length || c.removed.length ) {
@@ -128,7 +144,7 @@
 		} else if ( c.before || c.after ) {
 			more = h( 'div', null, h( 'div', { 'class': 'seo-ai-old', text: __( 'Before: ' ) + ( c.before || '-' ) } ), h( 'div', { 'class': 'seo-ai-old', text: __( 'After: ' ) + ( c.after || '-' ) } ) );
 		}
-		return [ c.at, SEV[ c.severity ], h( 'span', null, c.title, more, c.note ? h( 'div', { 'class': 'seo-ai-old', text: __( 'AI note: ' ) + ( c.note.summary || '' ) } ) : null ), c.url ? ext( c.url, c.page || c.url ) : '-' ];
+		return [ c.at, SEV[ c.severity ], h( 'span', null, c.title, more, explain( c ) ), c.url ? ext( c.url, c.page || c.url ) : '-' ];
 	}
 	function changes( el ) {
 		var st = { comp: '', kind: '', severity: '', page: 1 };
@@ -214,23 +230,48 @@
 
 	/* Keywords ------------------------------------------------------------------ */
 
+	function figures( p ) {
+		if ( ! p ) { return __( 'No data' ); }
+		return h( 'span', null, __( 'Volume: ' ) + ( p.volume === null ? __( 'No data' ) : p.volume ) + ', ' + __( 'difficulty: ' ) + ( p.difficulty === null ? __( 'No data' ) : p.difficulty ) + ( p.position === null ? '' : ', ' + __( 'position: ' ) + p.position ), h( 'div', { 'class': 'seo-ai-old', text: p.provider + ', ' + p.date } ) );
+	}
+	function dataBox( el ) {
+		kit.panel( el, __( 'Figures from outside' ), __( 'Search volume, difficulty and positions are only shown when a keyword service or a file you import delivered them. They are never estimated.' ), 'keyword-data', {}, function ( out, d, load, msg ) {
+			var sv = Object.keys( d.services );
+			out.appendChild( h( 'p', { text: sv.length ? __( 'Connected: ' ) + sv.map( function ( k ) { return d.services[ k ]; } ).join( ', ' ) : __( 'No keyword service is connected.' ) } ) );
+			if ( d.stored.length ) { out.appendChild( grid( [ __( 'Source' ), __( 'Place and language' ), __( 'Phrases' ), __( 'Newest' ), '' ], d.stored.map( function ( s ) { return [ s.provider, s.area || '-', s.n, s.newest, kit.action( __( 'Delete' ), 'keyword-data/delete', { provider: s.provider }, load, msg, '', __( 'Delete these figures?' ) ) ]; } ) ) ); }
+			var file = input( '', { type: 'file', accept: '.csv,.tsv,.txt' } ), src = input( '', { placeholder: 'Google Keyword Planner' } ), date = input( new Date().toISOString().slice( 0, 10 ), { type: 'date' } ), area = input( '', {} );
+			var go = btn( __( 'Import' ), 'seo-button--secondary', function () {
+				if ( ! file.files.length ) { return; }
+				var rd = new FileReader();
+				function text( buf ) { var b = new Uint8Array( buf ); return new TextDecoder( b[ 0 ] === 255 && b[ 1 ] === 254 ? 'utf-16le' : 'utf-8' ).decode( buf ); }
+				rd.onload = function () {
+					api( 'keyword-data/import', 'POST', { text: text( rd.result ), source: src.value, date: date.value, area: area.value } ).then( function ( r ) { load().then( function () { setStatus( msg, fmt( __( '%d phrases saved.' ), r.saved ), 'ok' ); } ); } ).catch( function ( e ) { setStatus( msg, e.message, 'error' ); } );
+				};
+				rd.readAsArrayBuffer( file.files[ 0 ] );
+			} );
+			out.appendChild( h( 'details', null, h( 'summary', { text: __( 'Import a CSV file from another tool' ) } ), kit.field( __( 'File' ), file, __( 'The first line names the columns: keyword, volume, difficulty, position.' ) ), kit.field( __( 'Where the figures come from' ), src ), kit.field( __( 'Date of the figures' ), date ), kit.field( __( 'Place and language' ), area ), go ) );
+		} );
+	}
+
 	function keywords( el ) {
 		var st = { comp: '', s: '', missing: 1, strong: 1, page: 1 }, b = h( 'div', { 'class': 'seo-card', hidden: true } );
-		kit.panel( el, __( 'Observed phrases' ), __( 'Phrases used on competitor pages and where. This does not show that a page ranks for them, and it is not search volume. Search Console numbers are our own.' ), 'competitors/keywords', st, function ( out, d, load ) {
+		kit.panel( el, __( 'Observed phrases' ), __( 'Phrases used on competitor pages and where. This does not show that a page ranks for them, and it is not search volume. Search Console numbers are our own.' ), 'competitors/keywords', st, function ( out, d, load, msg ) {
 			var s = input( st.s, { placeholder: __( 'Search' ) } );
 			out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, pick( st, load, true ),
 				kit.select( [ [ '1', __( 'Not found on our site' ) ], [ '0', __( 'All' ) ] ], String( st.missing ), function ( v ) { st.missing = v; st.page = 1; load(); } ),
 				kit.select( [ [ '1', __( 'In titles, headings or addresses' ) ], [ '0', __( 'Anywhere' ) ] ], String( st.strong ), function ( v ) { st.strong = v; st.page = 1; load(); } ),
 				s, btn( __( 'Search' ), '', function () { st.s = s.value; st.page = 1; load(); } ) ) );
 			if ( ! d.items.length ) { out.appendChild( note( __( 'Nothing found.' ) ) ); return; }
-			out.appendChild( grid( [ __( 'Phrase' ), __( 'Competitors' ), __( 'Pages' ), __( 'Where' ), __( 'Inferred intent' ), __( 'Our site' ), __( 'Our Search Console' ), '' ], d.items.map( function ( k ) {
-				return [ k.term, k.competitors, k.pages, k.where.join( ', ' ), k.intent || '-', k.own ? h( 'span', null, k.own.edit ? h( 'a', { href: k.own.edit, text: k.own.title } ) : k.own.title, k.own.pages > 1 ? ' +' + ( k.own.pages - 1 ) : '', ' (' + k.own.where.join( ', ' ) + ')' ) : __( 'not found in our published pages' ), gsc( k.gsc ),
+			Object.keys( d.services || {} ).forEach( function ( p ) { out.appendChild( kit.action( fmt( __( 'Get figures for this list from %s' ), d.services[ p ] ), 'keyword-data/fetch', { provider: p, phrases: d.items.map( function ( k ) { return k.term; } ) }, load, msg, '', fmt( __( 'Send %d phrases to the keyword service? It may charge for this.' ), d.items.length ) ) ); } );
+			out.appendChild( grid( [ __( 'Phrase' ), __( 'Competitors' ), __( 'Pages' ), __( 'Where' ), __( 'Inferred intent' ), __( 'Our site' ), __( 'Our Search Console' ), __( 'Keyword service' ), '' ], d.items.map( function ( k ) {
+				return [ k.term, k.competitors, k.pages, k.where.join( ', ' ), k.intent || '-', k.own ? h( 'span', null, k.own.edit ? h( 'a', { href: k.own.edit, text: k.own.title } ) : k.own.title, k.own.pages > 1 ? ' +' + ( k.own.pages - 1 ) : '', ' (' + k.own.where.join( ', ' ) + ')' ) : __( 'not found in our published pages' ), gsc( k.gsc ), figures( k.provider ),
 					btn( __( 'Pages' ), '', function () {
 						show( b, kit.query( 'competitors/keyword', { term: k.term, comp: st.comp } ), function ( x, r ) { x.appendChild( grid( [ __( 'Page' ), __( 'Where' ), __( 'In the text' ) ], r.items.map( function ( p ) { return [ ext( p.url, p.title || p.url ), p.where.join( ', ' ), p.n ]; } ) ) ); } );
 					} ) ];
 			} ) ) );
 		} );
 		el.appendChild( b );
+		dataBox( el );
 	}
 
 	/* Opportunities -------------------------------------------------------------- */

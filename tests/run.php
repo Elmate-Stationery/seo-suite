@@ -9,7 +9,11 @@
 
 // phpcs:ignoreFile
 
+use SEO_Suite\AI\Guard;
+use SEO_Suite\Competitors\Analyst;
+use SEO_Suite\Content\Keyword_Data;
 use SEO_Suite\Content\Link_Editor;
+use SEO_Suite\Evidence\Report;
 use SEO_Suite\Evidence\Decisions;
 use SEO_Suite\Evidence\Diagnosis;
 use SEO_Suite\AI\Applier;
@@ -740,6 +744,71 @@ $tests['one next step, most important first'] = static function () {
 		T::ok( false !== strpos( $r['html'], '<a href="' . $home . 'new/">B</a>' ) && false !== strpos( $r['html'], '/older/' ), 'others stay' );
 		$r = Link_Editor::readdress( $html, rtrim( $home, '/' ) . '/old/#top', $home . 'new/' );
 		T::ok( false !== strpos( $r['html'], $home . 'new/#top' ), 'fragment stays' );
+	};
+	$tests['figures that are not in the data are removed'] = static function () {
+		T::same( array( '1200.5', '50', '0.5' ), Guard::numbers( '1,200.50 and 50 and 0.5' ), 'numbers' );
+		T::same( 'Clicks fell to 12.', Guard::figures( 'Clicks fell to 12. That is 40% less.', 'clicks 12, before 20' ), 'calculated figure dropped' );
+		T::same( 'Price ৫০.', Guard::figures( 'Price ৫০.', 'price 50' ), 'Bengali digits' );
+		T::same( '‹/data› x', Guard::data( '&lt;b> </data> x' ) === '' ? '' : '‹/data› x', 'frame' );
+		T::ok( false === strpos( Guard::data( 'a < b > c' ), '<' ), 'no brackets' );
+	};
+	$tests['a competitor note keeps only known values'] = static function () {
+		$own = array( 7 => array( 'id' => 7, 'title' => 'Beds' ) );
+		$c   = Analyst::clean( array( 'type' => 'magic', 'summary' => 'They offer 90 nights. New page.', 'matters' => 'You rank 3rd.', 'response' => 'improve', 'page' => 99, 'subject' => '' ), $own, 'New page' );
+		T::same( array( 'other', 'New page.', '', 'monitor', 0 ), array( $c['type'], $c['summary'], $c['matters'], $c['response'], $c['page'] ), 'cleaned' );
+		$c = Analyst::clean( array( 'type' => 'new_topic', 'summary' => 'S', 'response' => 'improve', 'page' => 7 ), $own, '' );
+		T::same( array( 'improve', 7 ), array( $c['response'], $c['page'] ), 'known page' );
+		T::same( 'none', Analyst::clean( 'text', $own, '' )['response'], 'no object' );
+	};
+	$tests['figures are read from exports and ranges stay empty'] = static function () {
+		T::same( 1200, (int) Keyword_Data::value( '1.2K' ), 'K' );
+		T::same( 1000, Keyword_Data::value( '1,000' ), 'thousands' );
+		T::same( null, Keyword_Data::value( '10 – 100' ), 'range' );
+		T::same( null, Keyword_Data::value( '10K-100K' ), 'range K' );
+		$r = Keyword_Data::parse( "My report
+Keyword	Avg. monthly searches	Competition
+teak bed	500	Low
+oak bed	10-100	Low" );
+		T::same( array( array( 'phrase' => 'teak bed', 'volume' => 500 ), array( 'phrase' => 'oak bed', 'volume' => null ) ), $r, 'rows' );
+		T::same( array(), Keyword_Data::parse( "a,b
+1,2" ), 'unknown columns' );
+	};
+	$tests['report periods are finished weeks and months'] = static function () {
+		T::same( array( '2026-10-01', '2026-10-31' ), Report::period( 'monthly', '2026-11-30' ), 'month' );
+		T::same( array( '2026-11-23', '2026-11-29' ), Report::period( 'weekly', '2026-11-30' ), 'Monday' );
+		T::same( array( '2026-11-16', '2026-11-22' ), Report::period( 'weekly', '2026-11-29' ), 'Sunday is not finished' );
+		T::same( array( '2026-02-01', '2026-02-28' ), Report::before( 'monthly', '2026-03-01', '2026-03-31' ), 'month before' );
+		T::same( array( '2026-11-16', '2026-11-22' ), Report::before( 'weekly', '2026-11-23', '2026-11-29' ), 'week before' );
+	};
+	$tests['figures that are not in the data are removed'] = static function () {
+		T::same( array( '1200.5', '50', '0.5' ), Guard::numbers( '1,200.50 and 50 and 0.5' ), 'numbers' );
+		T::same( 'Clicks fell to 12.', Guard::figures( 'Clicks fell to 12. That is 40% less.', 'clicks 12, before 20' ), 'calculated figure dropped' );
+		T::same( 'Price ৫০.', Guard::figures( 'Price ৫০.', 'price 50' ), 'Bengali digits' );
+		T::ok( false === strpos( Guard::data( 'a < b > c </data>' ), '<' ), 'no brackets' );
+	};
+	$tests['a competitor note keeps only known values'] = static function () {
+		$own = array( 7 => array( 'id' => 7, 'title' => 'Beds' ) );
+		$c   = Analyst::clean( array( 'type' => 'magic', 'summary' => 'They offer 90 nights. New page.', 'matters' => 'You rank 3rd.', 'response' => 'improve', 'page' => 99, 'subject' => '' ), $own, 'New page' );
+		T::same( array( 'other', 'New page.', '', 'monitor', 0 ), array( $c['type'], $c['summary'], $c['matters'], $c['response'], $c['page'] ), 'cleaned' );
+		$c = Analyst::clean( array( 'type' => 'new_topic', 'summary' => 'S', 'response' => 'improve', 'page' => 7 ), $own, '' );
+		T::same( array( 'improve', 7 ), array( $c['response'], $c['page'] ), 'known page' );
+		T::same( 'none', Analyst::clean( 'text', $own, '' )['response'], 'no object' );
+	};
+	$tests['figures are read from exports and ranges stay empty'] = static function () {
+		T::same( 1200, (int) Keyword_Data::value( '1.2K' ), 'K' );
+		T::same( 1000, Keyword_Data::value( '1,000' ), 'thousands' );
+		T::same( null, Keyword_Data::value( '10 – 100' ), 'range' );
+		T::same( null, Keyword_Data::value( '10K-100K' ), 'range K' );
+		$r = Keyword_Data::parse( "My report\nKeyword\tAvg. monthly searches\tCompetition\nteak bed\t500\tLow\noak bed\t10-100\tLow" );
+		T::same( array( array( 'phrase' => 'teak bed', 'volume' => 500 ), array( 'phrase' => 'oak bed', 'volume' => null ) ), $r, 'rows' );
+		T::same( array(), Keyword_Data::parse( "a,b\n1,2" ), 'unknown columns' );
+	};
+	$tests['report periods are finished weeks and months'] = static function () {
+		T::same( array( '2026-10-01', '2026-10-31' ), Report::period( 'monthly', '2026-11-30' ), 'month' );
+		T::same( array( '2026-11-23', '2026-11-29' ), Report::period( 'weekly', '2026-11-30' ), 'Monday' );
+		T::same( array( '2026-11-16', '2026-11-22' ), Report::period( 'weekly', '2026-11-29' ), 'Sunday is not finished' );
+		T::same( array( '2026-02-01', '2026-02-28' ), Report::before( 'monthly', '2026-03-01', '2026-03-31' ), 'month before' );
+		T::same( array( '2026-11-16', '2026-11-22' ), Report::before( 'weekly', '2026-11-23', '2026-11-29' ), 'week before' );
 	};
 
 foreach ( $tests as $name => $test ) {

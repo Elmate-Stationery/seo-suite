@@ -138,6 +138,18 @@ View::render(
 							<?php endif; ?>
 						<?php endif; ?>
 					</div>
+					<div class="seo-field">
+						<label class="seo-field__label" for="seo-ai-key-dataforseo"><?php esc_html_e( 'Keyword service: DataForSEO login:password', 'seo-suite' ); ?></label>
+						<?php if ( 'constant' === Secrets::source( 'dataforseo' ) ) : ?>
+							<p class="seo-field__help"><?php esc_html_e( 'Set in wp-config.php (SEO_SUITE_DATAFORSEO_KEY).', 'seo-suite' ); ?></p>
+						<?php else : ?>
+							<input type="password" class="seo-input" id="seo-ai-key-dataforseo" name="key_dataforseo" autocomplete="new-password" spellcheck="false" placeholder="<?php echo esc_attr( Secrets::has( 'dataforseo' ) ? Secrets::hint( 'dataforseo' ) . ' — ' . __( 'saved. Type to replace.', 'seo-suite' ) : 'login:password' ); ?>">
+							<p class="seo-field__help"><?php esc_html_e( 'Optional. Delivers search volume and difficulty. It is only asked when you press a button, and it charges for each question. Without a service these figures stay empty; they are never estimated.', 'seo-suite' ); ?></p>
+							<?php if ( Secrets::has( 'dataforseo' ) ) : ?>
+								<label class="seo-ai__clear"><input type="checkbox" name="clear_dataforseo" value="1"> <?php esc_html_e( 'Remove the saved login', 'seo-suite' ); ?></label>
+							<?php endif; ?>
+						<?php endif; ?>
+					</div>
 					<p class="seo-field__help"><?php echo esc_html( sprintf( /* translators: %s: URL */ __( 'Agent (MCP) endpoint: %s', 'seo-suite' ), rest_url( 'seo-suite/v1/mcp' ) ) ); ?></p>
 				<?php endif; ?>
 

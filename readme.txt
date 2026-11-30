@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.11.0
+Stable tag: 0.12.0
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -25,6 +25,12 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 0.12.0 =
+* Competitor changes can be explained by AI: only meaningful ones, each once, only the changed text, and no figures that are not in the data. Ideas wait as opportunities.
+* Weekly results report and monthly strategy report from stored figures, with e-mail. An AI summary is optional.
+* Search volume, difficulty and positions from a connected service (DataForSEO) or an imported file, always with source and date. Otherwise: "No data".
+* Agent (MCP) endpoint: read-only tools for competitors, opportunities and reports.
 
 = 0.11.0 =
 * Links: links in categories, short descriptions and page builders are read too, with their text and place. Drafts and nofollow links no longer count.

@@ -202,7 +202,7 @@
 		mc.appendChild( h( 'p', null, __( 'Endpoint: ' ), h( 'code', { text: url } ) ) );
 		mc.appendChild( h( 'p', { text: __( 'Switch it on under Settings → Search Console and external agents. Create an Application Password for a user with SEO Suite manager rights (Users → Profile) and send it with HTTP Basic auth over HTTPS.' ) } ) );
 		mc.appendChild( h( 'p', null, __( 'Example (Claude Code): ' ), h( 'code', { text: 'claude mcp add --transport http seo-suite ' + url + ' --header "Authorization: Basic BASE64(username:application-password)"' } ) ) );
-		mc.appendChild( ui.list( [ 'list_pages_needing_seo', 'get_page_seo', 'propose_seo_changes', 'get_search_opportunities', 'list_pending_proposals' ] ) );
+		mc.appendChild( ui.list( [ 'list_pages_needing_seo', 'get_page_seo', 'propose_seo_changes', 'get_search_opportunities', 'list_pending_proposals', 'list_competitors', 'get_competitor_changes', 'get_competitor_products', 'get_competitor_phrases', 'list_opportunities', 'get_report' ] ) );
 		root.appendChild( mc );
 	} ).catch( function ( e ) { root.appendChild( note( e.message, 'error' ) ); } );
 }() );

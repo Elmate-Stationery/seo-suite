@@ -18,7 +18,7 @@ final class Secrets {
 	const PROVIDERS = array( 'anthropic', 'openai', 'gemini', 'deepseek', 'mistral', 'xai', 'openrouter' );
 
 	/** Every secret the plugin can store: AI providers plus the Search Console service account. */
-	const SLOTS = array( 'anthropic', 'openai', 'gemini', 'deepseek', 'mistral', 'xai', 'openrouter', 'gsc' );
+	const SLOTS = array( 'anthropic', 'openai', 'gemini', 'deepseek', 'mistral', 'xai', 'openrouter', 'gsc', 'dataforseo' );
 
 	private static function constant_name( $provider ) {
 		return 'SEO_SUITE_' . strtoupper( $provider ) . '_KEY';

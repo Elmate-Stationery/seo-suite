@@ -203,11 +203,12 @@
 			el.textContent = '';
 			( d.notes || [] ).forEach( function ( n ) { el.appendChild( note( n ) ); } );
 			if ( ! d.items.length ) { return; }
+			Object.keys( ui.cfg.manage ? d.services || {} : {} ).forEach( function ( p ) { el.appendChild( kit.action( fmt( __( 'Get figures from %s' ), d.services[ p ] ), 'keyword-data/fetch', { provider: p, phrases: d.items.map( function ( i ) { return i.phrase; } ) }, function () { picker( el, b, f, sources, msg, false ); }, msg, '', fmt( __( 'Send %d phrases to the keyword service? It may charge for this.' ), d.items.length ) ) ); } );
 			var picks = {};
-			el.appendChild( grid( [ __( 'Use as' ), __( 'Phrase' ), __( 'Source' ), __( 'Search Console' ), __( 'Search volume' ) ], d.items.map( function ( i ) {
+			el.appendChild( grid( [ __( 'Use as' ), __( 'Phrase' ), __( 'Source' ), __( 'Search Console' ), __( 'Search volume and difficulty' ) ], d.items.map( function ( i ) {
 				var s = kit.select( [ [ '', '-' ], [ 'primary', __( 'Main' ) ], [ 'secondary', __( 'Secondary' ) ], [ 'related', __( 'Related' ) ], [ 'set', __( 'Keep in set' ) ] ], '', function ( v ) { picks[ i.phrase ] = { as: v, item: i }; } );
 				var g = i.data, pr = i.provider;
-				return [ s, i.phrase, ( i.sources || [] ).map( function ( x ) { return ( d.sources && d.sources[ x ] ) || SRC[ x ] || x; } ).join( ', ' ), g && g.impressions !== undefined ? fmt( __( '%d impressions, position %s' ), g.impressions, g.position === null ? '-' : g.position ) : __( 'No data' ), pr && pr.volume !== undefined && pr.volume !== null ? pr.volume + ' (' + ( pr.source || '' ) + ')' : __( 'No data' ) ];
+				return [ s, i.phrase, ( i.sources || [] ).map( function ( x ) { return ( d.sources && d.sources[ x ] ) || SRC[ x ] || x; } ).join( ', ' ), g && g.impressions !== undefined ? fmt( __( '%d impressions, position %s' ), g.impressions, g.position === null ? '-' : g.position ) : __( 'No data' ), ! pr ? __( 'No data' ) : ( pr.volume === null ? __( 'No data' ) : pr.volume ) + ' / ' + ( pr.difficulty === null ? __( 'No data' ) : pr.difficulty ) + ' (' + pr.name + ', ' + pr.date + ')' ];
 			} ) ) );
 			el.appendChild( h( 'div', { 'class': 'seo-ai-row' }, btn( __( 'Use the chosen phrases' ), 'seo-button--secondary', function () {
 				Object.keys( picks ).forEach( function ( p ) {

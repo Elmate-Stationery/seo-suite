@@ -123,5 +123,58 @@
 		} );
 	}
 
-	kit.tabs( root, [ [ 'results', __( 'Results' ), results ], [ 'indexing', __( 'Indexing' ), indexing ], [ 'alerts', __( 'Alerts' ), alerts ], [ 'audit', __( 'Audit log' ), audit ] ] );
+	/* Reports ------------------------------------------------------------------ */
+
+	function reportView( box, r, redraw ) {
+		var d = r.data, msg = kit.msgEl();
+		function kv( o ) { return o === null || o === undefined ? __( 'No data' ) : Object.keys( o ).map( function ( k ) { return k.replace( /_/g, ' ' ) + ': ' + o[ k ]; } ).join( ', ' ) || __( 'none' ); }
+		function who( m ) { return [ h( 'a', { href: m.url, text: m.title } ), m.before, m.after ]; }
+		box.hidden = false;
+		box.textContent = '';
+		box.appendChild( h( 'h3', { 'class': 'seo-ai__h3', text: ( r.kind === 'monthly' ? __( 'Monthly report' ) : __( 'Weekly report' ) ) + ' ' + r.start + ' – ' + r.end } ) );
+		if ( r.ai && ( r.ai.summary || r.ai.next.length ) ) {
+			box.appendChild( h( 'p', { text: r.ai.summary } ) );
+			if ( r.ai.attention.length ) { box.appendChild( h( 'strong', { text: __( 'Needs attention' ) } ) ); box.appendChild( ui.list( r.ai.attention ) ); }
+			if ( r.ai.next.length ) { box.appendChild( h( 'strong', { text: __( 'Suggested next' ) } ) ); box.appendChild( ui.list( r.ai.next ) ); }
+			box.appendChild( h( 'div', { 'class': 'seo-ai-old', text: __( 'Written by AI from the figures below. Sentences with other figures were removed.' ) } ) );
+		}
+		box.appendChild( grid( [ __( 'Search Console, your pages together' ), '' ], [ [ __( 'This period' ), period( d.search || null ) ], [ fmt( '%s – %s', d.compared[ 0 ], d.compared[ 1 ] ), period( d.previous || null ) ] ] ) );
+		if ( d.movers ) {
+			if ( d.movers.up.length ) { box.appendChild( grid( [ __( 'More clicks' ), __( 'Before' ), __( 'Now' ) ], d.movers.up.map( who ) ) ); }
+			if ( d.movers.down.length ) { box.appendChild( grid( [ __( 'Fewer clicks' ), __( 'Before' ), __( 'Now' ) ], d.movers.down.map( who ) ) ); }
+		}
+		box.appendChild( grid( [ __( 'Subject' ), '' ], [
+			[ __( 'Changes applied' ), kv( d.changes ) ], [ __( 'Measured results of earlier changes' ), kv( d.verdicts ) ], [ __( 'Index status as Google reported it' ), kv( d.index ) ], [ __( 'Drafts' ), kv( d.drafts ) ],
+			[ __( 'Opportunities' ), kv( d.opportunities ) ], [ __( 'Alerts' ), kv( d.alerts ) ], [ __( 'Links' ), kv( d.links ) ],
+			[ __( 'AI' ), fmt( __( '%d requests' ), d.ai.requests ) + ', ' + ( d.ai.cost === null ? __( 'cost: No data' ) : '$' + d.ai.cost ) + ( d.ai.unknown ? ' ' + __( '(some requests without a known price)' ) : '' ) ]
+		].concat( ( d.extra || [] ).map( function ( x ) { return [ x[ 0 ], x[ 1 ] ]; } ) ) ) );
+		if ( d.competitors && d.competitors.top.length ) { box.appendChild( grid( [ __( 'Competitor' ), __( 'Change' ), __( 'Page' ) ], d.competitors.top.map( function ( c ) { return [ c.competitor, h( 'span', null, c.title, c.note ? h( 'div', { 'class': 'seo-ai-old', text: c.note } ) : null ), h( 'a', { href: /^https?:/.test( c.url ) ? c.url : '#', rel: 'noopener noreferrer nofollow', target: '_blank', text: c.page || c.url } ) ]; } ) ) ); }
+		if ( d.next.length ) {
+			box.appendChild( h( 'h3', { 'class': 'seo-ai__h3', text: __( 'To decide' ) } ) );
+			box.appendChild( grid( [ __( 'Opportunity' ), __( 'Why' ), '' ], d.next.map( function ( n ) {
+				var cell = h( 'div', { 'class': 'seo-ai-row' } );
+				function done( txt, brief ) { return function () { cell.textContent = txt; if ( brief && ui.cfg.contentUrl && ( n.kind === 'create' || n.kind === 'improve' ) ) { cell.appendChild( h( 'a', { 'class': 'seo-button seo-button--primary', href: ui.cfg.contentUrl + '&opportunity=' + n.id, text: __( 'Make a brief' ) } ) ); } }; }
+				cell.appendChild( kit.action( __( 'Approve' ), 'opportunities/' + n.id, { status: 'approved' }, done( __( 'Approved.' ) + ' ', true ), msg, 'seo-button--primary' ) );
+				cell.appendChild( kit.action( __( 'Ignore' ), 'opportunities/' + n.id, { status: 'dismissed' }, done( __( 'Ignored.' ) ), msg ) );
+				return [ n.kind + ': ' + n.title, n.why || '-', cell ];
+			} ) ) );
+		}
+		if ( ui.cfg.configured ) { box.appendChild( kit.action( __( 'Summary by AI' ), 'reports/' + r.id + '/write', {}, function ( x ) { reportView( box, x ); }, msg ) ); }
+		box.appendChild( msg );
+	}
+	function reports( el ) {
+		var st = { kind: '', page: 1 }, box = h( 'div', { 'class': 'seo-card', hidden: true } );
+		kit.panel( el, __( 'Reports' ), __( 'Figures come from the database. What is not known is shown as "No data".' ), 'reports', st, function ( out, d, load, msg ) {
+			function made( r ) { load(); reportView( box, r ); }
+			out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, kit.select( [ [ '', __( 'All' ) ], [ 'weekly', __( 'Weekly' ) ], [ 'monthly', __( 'Monthly' ) ] ], st.kind, function ( v ) { st.kind = v; st.page = 1; load(); } ),
+				kit.action( __( 'Make last week' ), 'reports', { kind: 'weekly' }, made, msg ), kit.action( __( 'Make last month' ), 'reports', { kind: 'monthly' }, made, msg ) ) );
+			if ( ! d.items.length ) { out.appendChild( note( __( 'No reports yet. They are made by themselves after each week and month.' ) ) ); return; }
+			out.appendChild( grid( [ __( 'Report' ), __( 'Period' ), __( 'Made' ), '' ], d.items.map( function ( r ) {
+				return [ r.kind === 'monthly' ? __( 'Monthly' ) : __( 'Weekly' ), r.start + ' – ' + r.end, day( r.created ), btn( __( 'Open' ), '', function () { api( 'reports/' + r.id ).then( function ( x ) { reportView( box, x ); box.scrollIntoView(); } ).catch( function ( e ) { window.alert( e.message ); } ); } ) ];
+			} ) ) );
+		} );
+		el.appendChild( box );
+	}
+
+	kit.tabs( root, [ [ 'results', __( 'Results' ), results ], [ 'indexing', __( 'Indexing' ), indexing ], [ 'reports', __( 'Reports' ), reports ], [ 'alerts', __( 'Alerts' ), alerts ], [ 'audit', __( 'Audit log' ), audit ] ] );
 }() );
