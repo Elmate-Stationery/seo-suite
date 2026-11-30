@@ -32,14 +32,14 @@ final class Store {
 
 	/* Proposals ---------------------------------------------------------- */
 
-	public static function insert( $object_id, $status, $run_mode, array $payload = array(), $note = '' ) {
+	public static function insert( $object_id, $status, $run_mode, array $payload = array(), $note = '', $type = 'post' ) {
 		global $wpdb;
 		$now = self::now();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->insert(
 			self::t( 'ai_proposals' ),
 			array(
-				'object_type' => 'post',
+				'object_type' => 'term' === $type ? 'term' : 'post',
 				'object_id'   => (int) $object_id,
 				'status'      => $status,
 				'run_mode'    => $run_mode,
@@ -134,19 +134,19 @@ final class Store {
 		return 1 === (int) $wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET status = 'running', updated_at = %s WHERE id = %d AND (status = 'queued' OR (status = 'running' AND updated_at < %s))", self::now(), (int) $id, $cut ) );
 	}
 
-	public static function open_id( $object_id ) {
+	public static function open_id( $object_id, $type = 'post' ) {
 		global $wpdb;
 		$t = self::t( 'ai_proposals' );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND status IN ('queued','running','pending') LIMIT 1", (int) $object_id ) );
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM `{$t}` WHERE object_type = %s AND object_id = %d AND status IN ('queued','running','pending') LIMIT 1", $type, (int) $object_id ) );
 	}
 
 	/** All open rows of a page, oldest first. */
-	public static function open_rows( $object_id ) {
+	public static function open_rows( $object_id, $type = 'post' ) {
 		global $wpdb;
 		$t = self::t( 'ai_proposals' );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND status IN ('queued','running','pending') ORDER BY id ASC", (int) $object_id ), ARRAY_A );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE object_type = %s AND object_id = %d AND status IN ('queued','running','pending') ORDER BY id ASC", $type, (int) $object_id ), ARRAY_A );
 		return array_map( array( __CLASS__, 'decode' ), (array) $rows );
 	}
 

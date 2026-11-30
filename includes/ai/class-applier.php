@@ -23,7 +23,10 @@ final class Applier {
 	}
 
 	/** Allowed write targets. */
-	private static function valid_key( $key ) {
+	private static function valid_key( $key, $type = 'post' ) {
+		if ( 'term' === $type ) {
+			return (bool) preg_match( '/^meta:(title|metadesc|focuskw|og_title|og_desc)$/', $key );
+		}
 		return (bool) preg_match( '/^(meta:(title|metadesc|focuskw|og_title|og_desc)|alt:\d+|post:(post_title|post_excerpt|post_content)|faq:append)$/', $key );
 	}
 
@@ -31,7 +34,12 @@ final class Applier {
 	 * Forget cached copies, so the next read shows what is in the database now.
 	 * A page can be edited while the AI is still answering.
 	 */
-	private static function fresh( $post_id, $key = '' ) {
+	private static function fresh( $post_id, $key = '', $type = 'post' ) {
+		if ( 'term' === $type ) {
+			wp_cache_delete( (int) $post_id, 'terms' );
+			wp_cache_delete( (int) $post_id, 'term_meta' );
+			return;
+		}
 		wp_cache_delete( (int) $post_id, 'posts' );
 		wp_cache_delete( (int) $post_id, 'post_meta' );
 		if ( 0 === strpos( $key, 'alt:' ) ) {
@@ -40,8 +48,11 @@ final class Applier {
 	}
 
 	/** Current stored value for a change key. */
-	public static function current( $key, $post_id ) {
+	public static function current( $key, $post_id, $object = 'post' ) {
 		list( $type, $name ) = array_pad( explode( ':', $key, 2 ), 2, '' );
+		if ( 'term' === $object ) {
+			return 'meta' === $type ? (string) Meta::term( $post_id, $name ) : '';
+		}
 		switch ( $type ) {
 			case 'meta':
 				return (string) Meta::post( $post_id, $name );
@@ -57,8 +68,14 @@ final class Applier {
 		return '';
 	}
 
-	private static function write( $key, $post_id, $value ) {
+	private static function write( $key, $post_id, $value, $object = 'post' ) {
 		list( $type, $name ) = array_pad( explode( ':', $key, 2 ), 2, '' );
+		if ( 'term' === $object ) {
+			self::$busy = true;
+			Meta::set_term( $post_id, $name, $value );
+			self::$busy = false;
+			return true;
+		}
 		self::$busy = true;
 		$result     = true;
 		switch ( $type ) {
@@ -236,9 +253,25 @@ final class Applier {
 		return is_wp_error( $result ) ? array() : $counts;
 	}
 
-	private static function refresh( $post_id ) {
+	private static function refresh( $post_id, $type = 'post' ) {
+		if ( 'term' === $type ) {
+			Builder::build_term( $post_id );
+			return;
+		}
 		Builder::build_post( $post_id );
 		do_action( 'seo_suite_content_changed', $post_id );
+	}
+
+	private static function type( array $row ) {
+		return 'term' === $row['object_type'] ? 'term' : 'post';
+	}
+
+	private static function can( $type, $id ) {
+		return 'term' === $type ? current_user_can( 'edit_term', (int) $id ) : current_user_can( 'edit_post', (int) $id );
+	}
+
+	private static function fp( $type, $id ) {
+		return 'term' === $type ? \SEO_Suite\Content\Terms::fingerprint( $id ) : Fingerprint::of( $id );
 	}
 
 	/** Row status from its items. */
@@ -275,24 +308,25 @@ final class Applier {
 			return new \WP_Error( 'seo_suite_ai_missing', __( 'Proposal not found.', 'seo-suite' ), array( 'status' => 404 ) );
 		}
 		$post_id = $row['object_id'];
-		if ( ! $trusted && ! current_user_can( 'edit_post', $post_id ) ) {
+		$type    = self::type( $row );
+		if ( ! $trusted && ! self::can( $type, $post_id ) ) {
 			return new \WP_Error( 'seo_suite_forbidden', __( 'You cannot edit this content.', 'seo-suite' ), array( 'status' => 403 ) );
 		}
-		if ( ! get_post( $post_id ) ) {
+		if ( 'term' === $type ? ! get_term( $post_id ) instanceof \WP_Term : ! get_post( $post_id ) ) {
 			return new \WP_Error( 'seo_suite_ai_nopost', __( 'The content no longer exists.', 'seo-suite' ), array( 'status' => 404 ) );
 		}
 
-		self::fresh( $post_id );
+		self::fresh( $post_id, '', $type );
 		$items   = $row['payload']['items'] ?? array();
 		$applied = 0;
 		$errors  = array();
 		// The page was rewritten since the AI read it: hold everything back until someone confirms.
-		$rewritten = ! $force && isset( $row['payload']['fp'] ) && 'major' === Fingerprint::compare( $row['payload']['fp'], Fingerprint::of( $post_id ) );
+		$rewritten = ! $force && isset( $row['payload']['fp'] ) && 'major' === Fingerprint::compare( $row['payload']['fp'], self::fp( $type, $post_id ) );
 		$alts    = array();
 		$done_now = array();
 		$overrode = false;
 		$reason   = $trusted ? '' : trim( (string) $reason );
-		$before  = self::current( 'post:post_content', $post_id );
+		$before  = self::current( 'post:post_content', $post_id, $type );
 		if ( $force ) {
 			$open = null === $keys ? array( 'stale' ) : array( 'pending', 'stale' );
 		} else {
@@ -302,7 +336,7 @@ final class Applier {
 			if ( ! in_array( $item['status'], $open, true ) || ( null !== $keys && ! in_array( $item['key'], (array) $keys, true ) ) ) {
 				continue;
 			}
-			if ( ! self::valid_key( $item['key'] ) ) {
+			if ( ! self::valid_key( $item['key'], $type ) ) {
 				$items[ $n ]['status'] = 'rejected';
 				continue;
 			}
@@ -313,15 +347,15 @@ final class Applier {
 				}
 				$items[ $n ]['new'] = $new;
 			}
-			self::fresh( $post_id, $item['key'] );
-			$current = self::current( $item['key'], $post_id );
+			self::fresh( $post_id, $item['key'], $type );
+			$current = self::current( $item['key'], $post_id, $type );
 			if ( $rewritten ) {
 				$items[ $n ]['status'] = 'stale';
 				$items[ $n ]['why']    = 'rewritten';
 				continue;
 			}
 			// Background automation never replaces text a person (or an import) wrote.
-			if ( $trusted && ! in_array( Ownership::state( $item['key'], $post_id, $current ), array( 'empty', 'ai' ), true ) ) {
+			if ( $trusted && ! in_array( Ownership::state( $item['key'], $post_id, $current, $type ), array( 'empty', 'ai' ), true ) ) {
 				if ( $current !== $item['old'] ) {
 					$items[ $n ]['status'] = 'stale';
 				}
@@ -336,25 +370,25 @@ final class Applier {
 				$items[ $n ]['old'] = $current;
 			}
 			// Protected pages and pages whose last change is still being measured wait, or need a reason.
-			$hold = apply_filters( 'seo_suite_ai_hold', null, 'post', $post_id, $item['key'], '' === trim( $current ), $id );
+			$hold = apply_filters( 'seo_suite_ai_hold', null, $type, $post_id, $item['key'], '' === trim( $current ), $id );
 			if ( $hold && '' === $reason ) {
 				$items[ $n ]['held'] = $hold;
 				continue;
 			}
 			$overrode = $overrode || $hold;
 			unset( $items[ $n ]['held'] );
-			$done = self::write( $item['key'], $post_id, $new );
+			$done = self::write( $item['key'], $post_id, $new, $type );
 			if ( is_wp_error( $done ) ) {
 				$items[ $n ]['status'] = 'failed';
 				$errors[]              = $done->get_error_message();
 				continue;
 			}
-			$stored                = self::current( $item['key'], $post_id );
+			$stored                = self::current( $item['key'], $post_id, $type );
 			$items[ $n ]['status'] = 'applied';
 			$items[ $n ]['hash']   = md5( $stored );
-			$items[ $n ]['own']    = Ownership::state( $item['key'], $post_id, $current );
+			$items[ $n ]['own']    = Ownership::state( $item['key'], $post_id, $current, $type );
 			unset( $items[ $n ]['why'] );
-			Ownership::mark( $item['key'], $post_id, $stored, $new !== $item['new'] ? 'human' : 'ai' );
+			Ownership::mark( $item['key'], $post_id, $stored, $new !== $item['new'] ? 'human' : 'ai', $type );
 			if ( 0 === strpos( $item['key'], 'alt:' ) ) {
 				$alts[ (int) substr( $item['key'], 4 ) ] = array( array( '', $current ), $stored );
 			}
@@ -371,21 +405,21 @@ final class Applier {
 			if ( 'post:post_content' === $item['key'] && 'applied' === $item['status'] && isset( $item['hash'] ) ) {
 				$this_run = 'applied' !== ( $row['payload']['items'][ $n ]['status'] ?? '' );
 				if ( $this_run || md5( $before ) === $item['hash'] ) {
-					$items[ $n ]['hash'] = md5( self::current( 'post:post_content', $post_id ) );
+					$items[ $n ]['hash'] = md5( self::current( 'post:post_content', $post_id, $type ) );
 				}
 			}
 		}
 
 		$payload = array_merge( $row['payload'], array( 'items' => $items ) );
 		if ( $applied ) {
-			self::refresh( $post_id );
-			self::fresh( $post_id );
-			$payload['fp'] = Fingerprint::of( $post_id ); // Our own change is not an outside edit.
-			$checks        = apply_filters( 'seo_suite_ai_checks', array(), 'post', $post_id, $done_now );
+			self::refresh( $post_id, $type );
+			self::fresh( $post_id, '', $type );
+			$payload['fp'] = self::fp( $type, $post_id ); // Our own change is not an outside edit.
+			$checks        = apply_filters( 'seo_suite_ai_checks', array(), $type, $post_id, $done_now );
 			if ( $checks ) {
 				$payload['checks'] = $checks;
 			}
-			do_action( 'seo_suite_ai_applied', 'post', $post_id, $done_now, array( 'proposal' => $id, 'override' => $overrode ? $reason : '', 'reason' => isset( $row['payload']['rationale'] ) ? $row['payload']['rationale'] : '', 'auto' => $trusted ) );
+			do_action( 'seo_suite_ai_applied', $type, $post_id, $done_now, array( 'proposal' => $id, 'override' => $overrode ? $reason : '', 'reason' => isset( $row['payload']['rationale'] ) ? $row['payload']['rationale'] : '', 'auto' => $trusted ) );
 		}
 		$status = self::final_status( $items );
 		if ( 'pending' === $status && 'outdated' === $row['status'] ) {
@@ -413,7 +447,7 @@ final class Applier {
 		if ( ! $row ) {
 			return new \WP_Error( 'seo_suite_ai_missing', __( 'Proposal not found.', 'seo-suite' ), array( 'status' => 404 ) );
 		}
-		if ( ! current_user_can( 'edit_post', $row['object_id'] ) ) {
+		if ( ! self::can( self::type( $row ), $row['object_id'] ) ) {
 			return new \WP_Error( 'seo_suite_forbidden', __( 'You cannot edit this content.', 'seo-suite' ), array( 'status' => 403 ) );
 		}
 		$items = $row['payload']['items'] ?? array();
@@ -434,29 +468,30 @@ final class Applier {
 			return new \WP_Error( 'seo_suite_ai_missing', __( 'Proposal not found.', 'seo-suite' ), array( 'status' => 404 ) );
 		}
 		$post_id = $row['object_id'];
-		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+		$type    = self::type( $row );
+		if ( ! self::can( $type, $post_id ) ) {
 			return new \WP_Error( 'seo_suite_forbidden', __( 'You cannot edit this content.', 'seo-suite' ), array( 'status' => 403 ) );
 		}
 		$items    = $row['payload']['items'] ?? array();
 		$reverted = 0;
 		$alts     = array();
 		foreach ( $items as $n => $item ) {
-			if ( 'applied' !== $item['status'] || ! self::valid_key( $item['key'] ) ) {
+			if ( 'applied' !== $item['status'] || ! self::valid_key( $item['key'], $type ) ) {
 				continue;
 			}
-			self::fresh( $post_id, $item['key'] );
-			$current = self::current( $item['key'], $post_id );
+			self::fresh( $post_id, $item['key'], $type );
+			$current = self::current( $item['key'], $post_id, $type );
 			$ours    = isset( $item['hash'] ) ? md5( $current ) === $item['hash'] : $current === $item['new'];
 			if ( ! $force && 'faq:append' !== $item['key'] && ! $ours ) {
 				$items[ $n ]['status'] = 'kept';
 				continue;
 			}
-			$done = self::write( $item['key'], $post_id, $item['old'] );
+			$done = self::write( $item['key'], $post_id, $item['old'], $type );
 			if ( ! is_wp_error( $done ) ) {
 				$items[ $n ]['status'] = 'reverted';
 				// The old text belongs to whoever had written it.
 				$owner = isset( $item['own'] ) && in_array( $item['own'], array( 'ai', 'imported' ), true ) ? $item['own'] : 'human';
-				Ownership::mark( $item['key'], $post_id, self::current( $item['key'], $post_id ), $owner );
+				Ownership::mark( $item['key'], $post_id, self::current( $item['key'], $post_id, $type ), $owner, $type );
 				if ( ! empty( $item['in_content'] ) ) {
 					$alts[ (int) substr( $item['key'], 4 ) ] = array( array( $current ), $item['old'] );
 				}
@@ -465,8 +500,8 @@ final class Applier {
 		}
 		self::sync_alts( $post_id, $alts );
 		if ( $reverted ) {
-			self::refresh( $post_id );
-			do_action( 'seo_suite_ai_reverted', 'post', $post_id, $id );
+			self::refresh( $post_id, $type );
+			do_action( 'seo_suite_ai_reverted', $type, $post_id, $id );
 		}
 		$left   = 0;
 		foreach ( $items as $i ) {

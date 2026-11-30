@@ -39,7 +39,7 @@
 				kit.action( __( 'Read everything again' ), 'content/pages/scan', { restart: true }, load, msg ) ) );
 			if ( ! d.items.length ) { out.appendChild( note( __( 'Nothing found.' ) ) ); return; }
 			out.appendChild( bulk( load, msg, d ) );
-			out.appendChild( grid( [ '', __( 'Page' ), __( 'Type' ), __( 'Words' ), __( 'State' ), __( 'Why' ), '' ], d.items.map( function ( i ) {
+			out.appendChild( grid( [ '', __( 'Page' ), __( 'Type' ), __( 'Words' ), __( 'State' ), __( 'Next step' ), __( 'Why' ), '' ], d.items.map( function ( i ) {
 				var key = i.type + ':' + i.id, cb = h( 'input', { type: 'checkbox', 'aria-label': i.title, disabled: ! i.can || null } );
 				cb.checked = !! chosen[ key ];
 				cb.addEventListener( 'change', function () { if ( cb.checked ) { chosen[ key ] = { type: i.type, id: i.id }; } else { delete chosen[ key ]; } } );
@@ -51,14 +51,16 @@
 				if ( info.why ) { why.push( info.why ); }
 				if ( info.evidence ) { why.push( fmt( __( '%d impressions, position %s' ), info.evidence.impressions, info.evidence.position ) + ( info.evidence.why === 'ctr' ? ' ' + __( '(few clicks for this position)' ) : '' ) + '.' ); }
 				if ( info.missing ) { why.push( __( 'Missing:' ) + ' ' + info.missing.split( '' ).map( function ( l ) { return { t: __( 'SEO title' ), d: __( 'meta description' ), k: __( 'keyphrase' ) }[ l ] || l; } ).join( ', ' ) + '.' ); }
+				( i.claims || [] ).forEach( function ( c ) { why.push( c.where + ': ' + c.text + ' (“' + c.detail + '”).' ); } );
+				if ( i.review ) { why.push( __( 'SEO suggestion in the queue.' ) ); }
 				if ( i.modes && i.modes.why ) { why.push( i.modes.why ); }
-				return [ cb, kit.link( i ), i.kind, i['class'] === 'unknown' ? __( 'No data' ) : String( i.words ), kit.pill( CLASS[ i[ 'class' ] ] || i[ 'class' ], i[ 'class' ] === 'ok' ), why.join( ' ' ), acts ];
+				return [ cb, kit.link( i ), i.kind, i['class'] === 'unknown' ? __( 'No data' ) : String( i.words ), kit.pill( CLASS[ i[ 'class' ] ] || i[ 'class' ], i[ 'class' ] === 'ok' ), i.next ? h( 'span', { title: i.next.why }, h( 'strong', { text: i.next.label } ), i.next.why ? h( 'div', { 'class': 'seo-ai-old', text: i.next.why } ) : null ) : '', why.join( ' ' ), acts ];
 			} ) ) );
 		} );
 		return p;
 	}
 	function bulk( load, msg ) {
-		var act = kit.select( [ [ '', __( 'Choose an action' ) ], [ 'exclude', __( 'Leave out of this list' ) ], [ 'include', __( 'Put back into this list' ) ], [ 'noindex', __( 'Hide from search engines (noindex)' ) ], [ 'merge', __( 'Merge: redirect to another page' ) ], [ 'trash', __( 'Move to trash' ) ] ], '' );
+		var act = kit.select( [ [ '', __( 'Choose an action' ) ], [ 'seo', __( 'Suggest SEO title, description and keyphrase (goes to review)' ) ], [ 'exclude', __( 'Leave out of this list' ) ], [ 'include', __( 'Put back into this list' ) ], [ 'noindex', __( 'Hide from search engines (noindex)' ) ], [ 'merge', __( 'Merge: redirect to another page' ) ], [ 'trash', __( 'Move to trash' ) ] ], '' );
 		var reason = input( '', { placeholder: __( 'Reason (for protected pages)' ) } ), target = h( 'span' ), tid = 0;
 		act.addEventListener( 'change', function () {
 			target.textContent = '';

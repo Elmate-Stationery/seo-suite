@@ -15,7 +15,9 @@ use SEO_Suite\AI\Research;
 use SEO_Suite\AI\Secrets;
 use SEO_Suite\AI\Settings;
 use SEO_Suite\AI\Store;
+use SEO_Suite\AI\Term_Agent;
 use SEO_Suite\Capabilities;
+use SEO_Suite\Evidence\Urls;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -205,21 +207,27 @@ final class AI_Controller {
 				$queued++;
 			}
 		}
+		foreach ( array_slice( array_map( 'absint', (array) ( isset( $b['terms'] ) ? $b['terms'] : array() ) ), 0, 200 ) as $id ) {
+			if ( $id && Urls::can_edit( 'term', $id ) && Term_Agent::enqueue( $id ) ) {
+				$queued++;
+			}
+		}
 		return rest_ensure_response( array( 'queued' => $queued ) );
 	}
 
 	/* Proposals --------------------------------------------------------------- */
 
 	private function present( array $row ) {
-		$post  = get_post( $row['object_id'] );
+		$what  = Urls::describe( 'term' === $row['object_type'] ? 'term' : 'post', $row['object_id'] );
 		$items = isset( $row['payload']['items'] ) ? $row['payload']['items'] : array();
 		return array(
 			'id'         => $row['id'],
 			'post_id'    => $row['object_id'],
-			'title'      => $post ? wp_strip_all_tags( get_the_title( $post ) ) : __( '(deleted)', 'seo-suite' ),
-			'type'       => $post ? $post->post_type : '',
-			'edit'       => $post && current_user_can( 'edit_post', $post->ID ) ? get_edit_post_link( $post->ID, 'raw' ) : '',
-			'url'        => $post ? get_permalink( $post ) : '',
+			'object'     => 'term' === $row['object_type'] ? 'term' : 'post',
+			'title'      => $what['title'],
+			'type'       => $what['kind'],
+			'edit'       => $what['edit'],
+			'url'        => $what['url'],
 			'status'     => $row['status'],
 			'run_mode'   => $row['run_mode'],
 			'note'       => $row['note'],
@@ -291,12 +299,13 @@ final class AI_Controller {
 		if ( ! $row || ! in_array( $row['status'], array( 'failed', 'skipped', 'rejected', 'outdated', 'replaced' ), true ) ) {
 			return new \WP_Error( 'seo_suite_ai_missing', __( 'Proposal not found.', 'seo-suite' ), array( 'status' => 404 ) );
 		}
-		if ( ! current_user_can( 'edit_post', $row['object_id'] ) ) {
+		$term = 'term' === $row['object_type'];
+		if ( ! Urls::can_edit( $term ? 'term' : 'post', $row['object_id'] ) ) {
 			return new \WP_Error( 'seo_suite_forbidden', __( 'You cannot edit this content.', 'seo-suite' ), array( 'status' => 403 ) );
 		}
 		// A new row keeps the history of the old one.
 		$keep = array_intersect_key( $row['payload'], array( 'fields' => 1, 'keyword' => 1 ) );
-		$id   = Queue::enqueue( $row['object_id'], 'manual', $keep );
+		$id   = $term ? Term_Agent::enqueue( $row['object_id'], $keep ) : Queue::enqueue( $row['object_id'], 'manual', $keep );
 		if ( ! $id ) {
 			return new \WP_Error( 'seo_suite_ai_notallowed', __( 'The AI agent is not enabled for this content type.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
@@ -310,11 +319,11 @@ final class AI_Controller {
 		foreach ( $rows as $row ) {
 			$keys = array();
 			foreach ( (array) ( isset( $row['payload']['items'] ) ? $row['payload']['items'] : array() ) as $i ) {
-				if ( 'pending' === $i['status'] && ! Applier::is_content_key( $i['key'] ) ) {
+				if ( 'pending' === $i['status'] && empty( $i['claims'] ) && ! Applier::is_content_key( $i['key'] ) ) {
 					$keys[] = $i['key'];
 				}
 			}
-			if ( $keys && current_user_can( 'edit_post', $row['object_id'] ) ) {
+			if ( $keys && Urls::can_edit( 'term' === $row['object_type'] ? 'term' : 'post', $row['object_id'] ) ) {
 				$res = Applier::apply( $row['id'], $keys );
 				if ( ! is_wp_error( $res ) ) {
 					$applied += $res['applied'];

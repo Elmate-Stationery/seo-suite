@@ -388,7 +388,7 @@ final class Optimizer {
 		return array_slice( \SEO_Suite\Content\Briefs::phrases( $out, 12, array( (string) Meta::post( $post_id, 'focuskw' ) ) ), 0, 12 );
 	}
 
-	private static function title_budget() {
+	public static function title_budget() {
 		if ( ! Settings::get( 'append_site_name' ) ) {
 			return 60;
 		}
@@ -396,7 +396,7 @@ final class Optimizer {
 		return max( 30, 60 - $suffix );
 	}
 
-	private static function system_prompt() {
+	public static function system_prompt() {
 		$lines   = array();
 		$lines[] = 'You are an experienced SEO copywriter working inside a WordPress plugin. You write search snippets, page copy and image alt text that is accurate, specific and useful to people, never keyword-stuffed.';
 		$lines[] = '';
@@ -420,7 +420,7 @@ final class Optimizer {
 		return implode( "\n", $lines );
 	}
 
-	private static function rules_for( array $want, $vision = false ) {
+	public static function rules_for( array $want, $vision = false ) {
 		$budget = self::title_budget();
 		$r      = array();
 		if ( in_array( 'seo_title', $want, true ) ) {
@@ -536,7 +536,7 @@ final class Optimizer {
 
 	/* Validation ---------------------------------------------------------- */
 
-	private static function clean( $s ) {
+	public static function clean( $s ) {
 		$s = html_entity_decode( (string) $s, ENT_QUOTES, 'UTF-8' );
 		$s = wp_strip_all_tags( $s );
 		$s = str_replace( '%%', '', $s );
@@ -544,7 +544,7 @@ final class Optimizer {
 		return trim( $s, " \t\n\r\0\x0B\"“”" );
 	}
 
-	private static function cut( $s, $max ) {
+	public static function cut( $s, $max ) {
 		$s = trim( (string) $s );
 		if ( self::len( $s ) <= $max ) {
 			return $s;
@@ -557,7 +557,7 @@ final class Optimizer {
 		return rtrim( $c, " ,.;:-–—" );
 	}
 
-	private static function item( $key, $label, $old, $new, array $extra = array() ) {
+	public static function item( $key, $label, $old, $new, array $extra = array() ) {
 		return array_merge(
 			array(
 				'key'     => $key,
@@ -597,6 +597,31 @@ final class Optimizer {
 		return self::to_changes( $post, $want, $images, $d );
 	}
 
+	/** Shorten a title and add the site name when it fits. @return array{0:string,1:string,2:array} Value to store, text shown, warnings. */
+	public static function fit_title( $t, $ctx ) {
+		$warn  = array();
+		$limit = self::title_budget();
+		if ( self::len( $t ) > $limit + 8 ) {
+			$t      = self::cut( $t, $limit + 8 );
+			$warn[] = 'shortened';
+		}
+		$final    = $t;
+		$rendered = $t;
+		$site     = Replace_Vars::site_name();
+		if ( Settings::get( 'append_site_name' ) && ( '' === $site || false === mb_stripos( $t, $site ) ) ) {
+			$tpl = $t . ' %%sep%% %%sitename%%';
+			$r   = Replace_Vars::replace( $tpl, $ctx );
+			if ( self::len( $r ) <= 65 ) {
+				$final    = $tpl;
+				$rendered = $r;
+			}
+		}
+		if ( self::len( $rendered ) > 65 ) {
+			$warn[] = 'long';
+		}
+		return array( $final, $rendered, $warn );
+	}
+
 	private static function to_changes( $post, array $want, array $images, array $d ) {
 		$ctx     = Context::for_post( $post );
 		$items   = array();
@@ -608,26 +633,7 @@ final class Optimizer {
 		if ( in_array( 'seo_title', $want, true ) ) {
 			$t = self::clean( $get( 'seo_title' ) );
 			if ( '' !== $t ) {
-				$warn  = array();
-				$limit = self::title_budget();
-				if ( self::len( $t ) > $limit + 8 ) {
-					$t      = self::cut( $t, $limit + 8 );
-					$warn[] = 'shortened';
-				}
-				$final    = $t;
-				$rendered = $t;
-				$site     = Replace_Vars::site_name();
-				if ( Settings::get( 'append_site_name' ) && ( '' === $site || false === mb_stripos( $t, $site ) ) ) {
-					$tpl = $t . ' %%sep%% %%sitename%%';
-					$r   = Replace_Vars::replace( $tpl, $ctx );
-					if ( self::len( $r ) <= 65 ) {
-						$final    = $tpl;
-						$rendered = $r;
-					}
-				}
-				if ( self::len( $rendered ) > 65 ) {
-					$warn[] = 'long';
-				}
+				list( $final, $rendered, $warn ) = self::fit_title( $t, $ctx );
 				$items[] = self::item( 'meta:title', __( 'SEO title', 'seo-suite' ), Meta::post( $post->ID, 'title' ), $final, array( 'preview' => $rendered, 'warn' => $warn ) );
 			}
 		}

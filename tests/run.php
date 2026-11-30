@@ -9,6 +9,8 @@
 
 // phpcs:ignoreFile
 
+use SEO_Suite\Evidence\Decisions;
+use SEO_Suite\Evidence\Diagnosis;
 use SEO_Suite\AI\Applier;
 use SEO_Suite\AI\Client;
 use SEO_Suite\AI\Optimizer;
@@ -673,6 +675,49 @@ $tests['content checks find numbers, stuffing and shared text'] = static functio
 	T::same( 3, $c::density( 'Oak tables. An oak table! oak tables.', 'oak table' )['n'], 'plural counted' );
 	T::same( '', $c::shared_run( 'one two three four', 'one two three five', 4 ), 'no shared run' );
 	T::same( 'one two three four', $c::shared_run( 'zero one two three four', 'One two, three four five', 4 ), 'shared run found' );
+};
+
+$tests['a drop gets the first cause that explains it'] = static function () {
+	$b = array( 'clicks' => 100, 'impressions' => 1000, 'ctr' => 0.1, 'position' => 4.0 );
+	$n = array( 'clicks' => 40, 'impressions' => 950, 'ctr' => 0.042, 'position' => 4.1 );
+	T::same( 'ctr', Diagnosis::cause( $b, $n ), 'fewer clicks, same views and position' );
+	T::same( 'position', Diagnosis::cause( $b, array( 'position' => 7.0 ) + $n ), 'position first' );
+	T::same( 'demand', Diagnosis::cause( $b, array( 'impressions' => 400, 'ctr' => 0.1 ) + $n ), 'demand' );
+	T::same( 'season', Diagnosis::cause( $b, $n, 0.0, 0.55 ), 'same last year' );
+	T::same( 'site', Diagnosis::cause( $b, $n, 0.5, 0.55 ), 'whole site' );
+	T::same( 'index', Diagnosis::cause( $b, $n, 0.5, 0.55, 'crawled' ), 'not indexed' );
+	T::same( 'ctr', Diagnosis::cause( $b, $n, 0.0, null, 'unknown' ), 'unknown index status proves nothing' );
+	T::same( 'mixed', Diagnosis::cause( $b, array( 'clicks' => 0, 'impressions' => 0, 'ctr' => null, 'position' => null ) ), 'never shown' );
+};
+$tests['two pages for one search are only a conflict when they take turns'] = static function () {
+	$p    = static function ( $i, $pos ) {
+		return array( 'impressions' => $i, 'clicks' => 1, 'position' => $pos );
+	};
+	$turn = array();
+	$both = array();
+	for ( $i = 1; $i <= 20; $i++ ) {
+		$turn[ $i ] = array( $i % 2 => 8.0 );
+		$both[ $i ] = array( 0 => 2.0, 1 => 3.0 );
+	}
+	T::same( 'real', Diagnosis::judge( array( $p( 100, 8 ), $p( 90, 9 ) ), $turn ), 'turns' );
+	T::same( 'double', Diagnosis::judge( array( $p( 100, 2 ), $p( 90, 3 ) ), $both ), 'both on top' );
+	T::same( 'brand', Diagnosis::judge( array( $p( 100, 8 ), $p( 90, 9 ) ), $turn, true ), 'brand' );
+	T::same( 'unclear', Diagnosis::judge( array( $p( 100, 8 ), $p( 90, 9 ) ), array() ), 'no daily data' );
+	T::same( 'clear', Diagnosis::judge( array( $p( 100, 8 ), $p( 5, 9 ) ), array_fill( 1, 20, array( 0 => 8.0 ) ) ), 'one leads' );
+};
+$tests['one next step, most important first'] = static function () {
+	$all = array( 'index' => 'Crawled', 'claims' => 'x', 'until' => '2026-01-01', 'conflict' => 'c', 'decay' => array( 'cause' => 'ctr', 'drop' => 50, 'why' => 'w' ), 'evidence' => 'ctr', 'class' => 'empty', 'incoming' => 0, 'missing' => 't' );
+	$do  = static function ( $f ) {
+		return Decisions::decide( $f )[0];
+	};
+	foreach ( array( 'index' => 'index', 'claims' => 'claims', 'until' => 'wait', 'conflict' => 'merge', 'decay' => 'title', 'evidence' => 'title', 'class' => 'write', 'incoming' => 'links', 'missing' => 'fill' ) as $k => $want ) {
+		T::same( $want, $do( $all ), $k );
+		unset( $all[ $k ] );
+	}
+	T::same( 'leave', $do( array() ), 'nothing' );
+	T::same( 'watch', $do( array( 'decay' => array( 'cause' => 'season', 'drop' => 40, 'why' => '' ) ) ), 'season is no reason to rewrite' );
+	T::same( 'leave', $do( array( 'protected' => 'Strong page', 'evidence' => 'position' ) ), 'protected' );
+	T::same( 'leave', $do( array( 'excluded' => 'Left out', 'index' => 'x' ) ), 'excluded' );
 };
 
 foreach ( $tests as $name => $test ) {

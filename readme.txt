@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.9.9
+Stable tag: 0.10.0
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -25,6 +25,12 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 0.10.0 =
+* Categories: the AI suggests SEO title, description and keyphrase from the real items, always for review. Statements no item supports are named beside the suggestion.
+* Categories are checked again when their items change; texts that no longer fit, or say something the items do not support, appear under Opportunities. No AI is used for this.
+* Lost clicks show their cause (index, whole site, season, position, demand, fewer clicks) instead of only the drop, and pages competing for one search are told apart from harmless ones day by day.
+* Content list: one next step per page, decided by fixed rules, with its reason.
 
 = 0.9.9 =
 * Content: new pages and additions to existing pages are drafted from a brief, checked, shown as a difference and a preview, and only written after a person approves. Existing text is never replaced. New pages are created as drafts. Every change can be undone.

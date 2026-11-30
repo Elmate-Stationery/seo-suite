@@ -320,10 +320,15 @@ final class Queue {
 	/** Why the last request was refused. */
 	private static $limit_text = '';
 
+	private static function fp( $id, $type ) {
+		return 'term' === $type ? \SEO_Suite\Content\Terms::fingerprint( $id ) : Fingerprint::of( $id );
+	}
+
 	/** @return string ok|failed|skipped|limit|paused|busy */
 	private static function run_row( array $row ) {
 		$id      = $row['id'];
 		$post_id = $row['object_id'];
+		$type    = 'term' === $row['object_type'] ? 'term' : 'post';
 		$manual  = in_array( $row['run_mode'], array( 'manual', 'insight', 'mcp' ), true );
 
 		if ( ! Store::claim( $id ) ) {
@@ -331,7 +336,7 @@ final class Queue {
 		}
 
 		// One job per page, and never pay twice for the same request.
-		foreach ( Store::open_rows( $post_id ) as $other ) {
+		foreach ( Store::open_rows( $post_id, $type ) as $other ) {
 			if ( $other['id'] === $id ) {
 				continue;
 			}
@@ -347,7 +352,7 @@ final class Queue {
 			}
 		}
 
-		if ( ! Optimizer::allowed( $post_id, $manual ) ) {
+		if ( 'term' === $type ? ! Term_Agent::allowed( $post_id ) : ! Optimizer::allowed( $post_id, $manual ) ) {
 			Store::update( $id, array( 'status' => 'skipped', 'note' => __( 'This content is not eligible (status, type, password or noindex).', 'seo-suite' ) ) );
 			return 'skipped';
 		}
@@ -357,7 +362,7 @@ final class Queue {
 
 		// "Only fill empty fields" also holds for pages a person sent.
 		$args = array( 'all' => $manual && 'empty_only' !== Settings::get( 'overwrite' ), 'background' => ! $manual );
-		$fp   = Fingerprint::of( $post_id );
+		$fp   = self::fp( $post_id, $type );
 		$job  = gmdate( 'Y-m-d H:i:s' );
 		if ( ! empty( $row['payload']['fields'] ) ) {
 			unset( $args['all'] );
@@ -366,7 +371,7 @@ final class Queue {
 		if ( ! empty( $row['payload']['keyword'] ) ) {
 			$args['keyword'] = (string) $row['payload']['keyword'];
 		}
-		$res = Optimizer::generate( $post_id, $args );
+		$res = 'term' === $type ? Term_Agent::generate( $post_id, $args ) : Optimizer::generate( $post_id, $args );
 		if ( is_wp_error( $res ) ) {
 			if ( 'seo_suite_ai_limit' === $res->get_error_code() ) {
 				Store::update( $id, array( 'status' => 'queued' ) );
@@ -404,7 +409,7 @@ final class Queue {
 		}
 
 		$new_keys = array_column( $res['changes'], 'key' );
-		foreach ( Store::open_rows( $post_id ) as $other ) {
+		foreach ( Store::open_rows( $post_id, $type ) as $other ) {
 			if ( $other['id'] !== $id && 'pending' === $other['status'] ) {
 				self::close_items( $other, 'replaced', __( 'Replaced by a newer suggestion.', 'seo-suite' ), $new_keys );
 			}
@@ -432,7 +437,7 @@ final class Queue {
 		);
 
 		$mode = (string) Settings::get( 'mode' );
-		if ( 'review' !== $mode ) {
+		if ( 'review' !== $mode && 'post' === $type ) { // Categories always wait for a person.
 			$keys = array();
 			foreach ( $res['changes'] as $c ) {
 				// Page text is never published without a person, in any mode.

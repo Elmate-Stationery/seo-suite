@@ -98,11 +98,13 @@
 				}, function ( r ) { return r.top_query; } );
 			} );
 
-			loader( __( 'Content decay' ), __( 'Pages that lost at least 30% of their clicks compared with the previous 28 days. Queuing refreshes the search snippet; refresh the page content itself by hand.' ), __( 'Find declining pages' ), 'ai/insights/decay', function ( out, rows, msg ) {
+			loader( __( 'Content decay' ), __( 'Pages that lost at least 30% of their clicks compared with the previous 28 days, with the cause the figures show. Rewriting a snippet only helps when people click less at the same position.' ), __( 'Find declining pages' ), 'ai/insights/decay', function ( out, rows, msg ) {
 				if ( ! rows.length ) { out.appendChild( note( __( 'No pages with a clear decline.' ), 'ok' ) ); return; }
-				selectable( out, msg, rows, [ __( 'Page' ), __( 'Clicks before → now' ), __( 'Drop' ), __( 'Position' ), __( 'Last edited' ) ], function ( r ) {
-					return [ link( r ), r.prev_clicks + ' → ' + r.clicks, '-' + r.drop + '%', r.prev_pos + ' → ' + r.position, r.modified ];
-				} );
+				out.appendChild( grid( [ __( 'Page' ), __( 'Clicks before → now' ), __( 'Drop' ), __( 'Impressions' ), __( 'Position' ), __( 'Cause' ), __( 'Last edited' ) ], rows.map( function ( r ) {
+					return [ link( r ), r.prev_clicks + ' → ' + r.clicks, '-' + r.drop + '%', r.prev_imp + ' → ' + r.impressions, r.prev_pos + ' → ' + ( r.position === null ? '-' : r.position ), h( 'span', null, h( 'strong', { text: r.why } ), r.notes.map( function ( n ) { return h( 'div', { 'class': 'seo-ai-old', text: n } ); } ) ), r.modified ];
+				} ) ) );
+				var fix = rows.filter( function ( r ) { return r.cause === 'ctr' && r.post_id; } );
+				if ( fix.length ) { out.appendChild( h( 'h3', { 'class': 'seo-ai__h3', text: __( 'Fewer clicks at the same position' ) } ) ); selectable( out, msg, fix, [ __( 'Page' ) ], function ( r ) { return [ link( r ) ]; } ); }
 			} );
 		}
 
@@ -110,7 +112,8 @@
 			if ( ! d.items.length ) { out.appendChild( note( __( 'No conflicts found.' ), 'ok' ) ); return; }
 			d.items.forEach( function ( g ) {
 				out.appendChild( h( 'h3', { 'class': 'seo-ai__h3', text: g.query + ( g.total ? ' (' + g.total + ' ' + __( 'impressions' ) + ')' : '' ) } ) );
-				out.appendChild( grid( [ __( 'Page' ), __( 'Impressions' ), __( 'Clicks' ), __( 'Position' ) ], g.pages.map( function ( p ) { return [ link( p ), p.impressions, p.clicks, p.position || '' ]; } ) ) );
+				if ( g.why ) { out.appendChild( h( 'p', { text: g.why } ) ); }
+				out.appendChild( grid( [ __( 'Page' ), __( 'Impressions' ), __( 'Clicks' ), __( 'Position' ), '' ], g.pages.map( function ( p ) { return [ link( p ), p.impressions, p.clicks, p.position || '', g.verdict === 'real' && g.winner === p.type + ':' + p.id ? __( 'Keep this one' ) : '' ]; } ) ) );
 			} );
 			out.appendChild( h( 'p', { 'class': 'seo-card__desc', text: __( 'Fix: pick one page per query, point the others at a different keyphrase, merge them, or link from the weaker page to the stronger one.' ) } ) );
 		} );

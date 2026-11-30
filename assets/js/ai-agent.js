@@ -202,7 +202,8 @@
 		'long': 'Long in search results',
 		'short': 'Short for a snippet',
 		not_in_text: 'Keyphrase not found in the page text',
-		much_shorter: 'Much shorter than the current text'
+		much_shorter: 'Much shorter than the current text',
+		claim: 'Says something the items of the category may not support'
 	};
 	var STATE_LABEL = { applied: 'Applied', rejected: 'Rejected', stale: 'Changed since the suggestion, not applied', outdated: 'Page was rewritten, suggestion is out of date', replaced: 'Replaced by a newer suggestion', kept: 'Edited after it was applied, not reverted', reverted: 'Reverted', failed: 'Failed' };
 
@@ -272,6 +273,7 @@
 					input,
 					it.preview ? h( 'div', { 'class': 'seo-ai-old', text: __( 'In search results: ' ) + it.preview } ) : null,
 					( it.warn || [] ).map( function ( w ) { return h( 'span', { 'class': 'seo-ai-warn', text: __( WARN[ w ] || w ) } ); } ),
+					( it.claims || [] ).map( function ( c ) { return h( 'div', { 'class': 'seo-ai-warn', text: c.text } ); } ),
 					it.held ? h( 'div', { 'class': 'seo-ai-warn', text: it.held.text } ) : null,
 					pending ? null : h( 'div', { 'class': 'seo-ai-done', text: __( STATE_LABEL[ it.status ] || it.status ) } )
 				) );

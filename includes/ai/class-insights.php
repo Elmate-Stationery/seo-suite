@@ -9,6 +9,7 @@
 namespace SEO_Suite\AI;
 
 use SEO_Suite\Database;
+use SEO_Suite\Evidence\Diagnosis;
 use SEO_Suite\Evidence\Stats;
 use SEO_Suite\Frontend\Replace_Vars;
 use SEO_Suite\Indexables\Builder;
@@ -38,7 +39,7 @@ final class Insights {
 	/** Pages with many impressions but a CTR well below what this site itself usually gets at that position. */
 	public static function opportunities() {
 		if ( ! Stats::curve() ) {
-			return new WP_Error( 'seo_suite_no_curve', __( 'No data: there are not enough imported Search Console days to know what this site normally gets at each position. Nothing is estimated from outside figures.', 'seo-suite' ), array( 'status' => 409 ) );
+			return new \WP_Error( 'seo_suite_no_curve', __( 'No data: there are not enough imported Search Console days to know what this site normally gets at each position. Nothing is estimated from outside figures.', 'seo-suite' ), array( 'status' => 409 ) );
 		}
 		list( $s, $e ) = Gsc::range( 28 );
 		$pages = Gsc::pages( $s, $e );
@@ -89,52 +90,9 @@ final class Insights {
 		return array_slice( $out, 0, 25 );
 	}
 
-	/** Pages whose clicks fell clearly compared with the previous 28 days. */
+	/** Pages whose clicks fell clearly compared with the previous 28 days, with the cause the figures show. */
 	public static function decay() {
-		list( $s, $e )   = Gsc::range( 28 );
-		list( $ps, $pe ) = Gsc::range( 28, 28 );
-		$now  = Gsc::pages( $s, $e );
-		$prev = Gsc::pages( $ps, $pe );
-		if ( is_wp_error( $now ) ) {
-			return $now;
-		}
-		if ( is_wp_error( $prev ) ) {
-			return $prev;
-		}
-		$out = array();
-		foreach ( $prev as $url => $p ) {
-			if ( $p['clicks'] < 20 ) {
-				continue;
-			}
-			$c    = isset( $now[ $url ] ) ? $now[ $url ] : array( 'clicks' => 0.0, 'impressions' => 0.0, 'position' => 0.0 );
-			$drop = ( $p['clicks'] - $c['clicks'] ) / $p['clicks'];
-			if ( $drop < 0.3 ) {
-				continue;
-			}
-			$pid = Gsc::post_id( $url );
-			if ( ! $pid || ! Optimizer::allowed( $pid, true ) ) {
-				continue;
-			}
-			$post  = get_post( $pid );
-			$out[] = array_merge(
-				self::post_row( $pid ),
-				array(
-					'prev_clicks' => (int) $p['clicks'],
-					'clicks'      => (int) $c['clicks'],
-					'drop'        => (int) round( $drop * 100 ),
-					'prev_pos'    => round( $p['position'], 1 ),
-					'position'    => round( $c['position'], 1 ),
-					'modified'    => $post ? substr( $post->post_modified_gmt, 0, 10 ) : '',
-				)
-			);
-		}
-		usort(
-			$out,
-			static function ( $a, $b ) {
-				return ( $b['prev_clicks'] - $b['clicks'] ) <=> ( $a['prev_clicks'] - $a['clicks'] );
-			}
-		);
-		return array_slice( $out, 0, 25 );
+		return Diagnosis::decay();
 	}
 
 	/**
@@ -145,43 +103,8 @@ final class Insights {
 	 */
 	public static function cannibalization() {
 		if ( Gsc::configured() ) {
-			list( $s, $e ) = Gsc::range( 28 );
-			$rows          = Gsc::page_queries( $s, $e );
-			if ( is_wp_error( $rows ) ) {
-				return $rows;
-			}
-			$by = array();
-			foreach ( $rows as $r ) {
-				if ( $r['impressions'] >= 20 ) {
-					$by[ $r['query'] ][] = $r;
-				}
-			}
-			$items = array();
-			foreach ( $by as $q => $list ) {
-				if ( count( $list ) < 2 ) {
-					continue;
-				}
-				$pages = array();
-				$total = 0;
-				foreach ( $list as $r ) {
-					$pid = Gsc::post_id( $r['page'] );
-					if ( ! $pid ) {
-						continue;
-					}
-					$pages[] = array_merge( self::post_row( $pid ), array( 'impressions' => (int) $r['impressions'], 'clicks' => (int) $r['clicks'], 'position' => round( $r['position'], 1 ) ) );
-					$total  += (int) $r['impressions'];
-				}
-				if ( count( $pages ) >= 2 ) {
-					$items[] = array( 'query' => $q, 'total' => $total, 'pages' => $pages );
-				}
-			}
-			usort(
-				$items,
-				static function ( $a, $b ) {
-					return $b['total'] <=> $a['total'];
-				}
-			);
-			return array( 'source' => 'gsc', 'items' => array_slice( $items, 0, 20 ) );
+			$items = Diagnosis::conflicts( 20 );
+			return is_wp_error( $items ) ? $items : array( 'source' => 'gsc', 'items' => $items );
 		}
 
 		global $wpdb;

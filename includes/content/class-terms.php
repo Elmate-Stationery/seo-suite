@@ -7,6 +7,7 @@
 
 namespace SEO_Suite\Content;
 
+use SEO_Suite\AI\Fingerprint;
 use SEO_Suite\Text;
 
 defined( 'ABSPATH' ) || exit;
@@ -67,6 +68,23 @@ final class Terms {
 			}
 		}
 		return $out;
+	}
+
+	/** What the category is about: name, text, items and their properties. Order and prices do not matter. */
+	public static function fingerprint( $term_id, $own_text = true ) {
+		$t = get_term( $term_id );
+		if ( ! $t instanceof \WP_Term ) {
+			return Fingerprint::make( '', '' );
+		}
+		$d = self::data( $term_id );
+		sort( $d['titles'] );
+		$text = ( $own_text ? Text::plain( $t->description ) . ' ' : '' ) . implode( ' ', $d['titles'] );
+		ksort( $d['attrs'] );
+		foreach ( $d['attrs'] as $n => $vals ) {
+			ksort( $vals );
+			$text .= ' ' . $n . ' ' . implode( ' ', array_keys( $vals ) );
+		}
+		return Fingerprint::make( $t->name, $text );
 	}
 
 	public static function facts( $term_id ) {

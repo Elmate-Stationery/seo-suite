@@ -10,11 +10,15 @@
 namespace SEO_Suite\Content;
 
 use SEO_Suite\AI\Fingerprint;
+use SEO_Suite\AI\Queue;
 use SEO_Suite\AI\Settings;
+use SEO_Suite\AI\Store;
+use SEO_Suite\AI\Term_Agent;
 use SEO_Suite\Capabilities;
 use SEO_Suite\Database;
 use SEO_Suite\Evidence\Audit;
 use SEO_Suite\Evidence\Changes;
+use SEO_Suite\Evidence\Decisions;
 use SEO_Suite\Evidence\Stability;
 use SEO_Suite\Evidence\Stats;
 use SEO_Suite\Evidence\Urls;
@@ -427,6 +431,9 @@ final class Inventory {
 			'can'      => Urls::can_edit( $type, $id ),
 			'protect'  => (int) $r['protection'],
 			'job'      => Jobs::open_id( $type, $id ),
+			'review'   => Store::open_id( $id, $type ),
+			'claims'   => 'term' === $type ? Term_Watch::claims( $id ) : array(),
+			'next'     => Decisions::of( $r ),
 		);
 	}
 
@@ -449,6 +456,10 @@ final class Inventory {
 			self::update( $type, $id );
 			Audit::log( 'content_' . $action, '', $type, $id );
 			return true;
+		}
+		if ( 'seo' === $action ) {
+			$ok = 'term' === $type ? Term_Agent::enqueue( $id ) : Queue::enqueue( $id, 'manual', array( 'fields' => array_values( array_intersect( array( 'seo_title', 'metadesc', 'focuskw' ), \SEO_Suite\AI\Optimizer::enabled_groups(), \SEO_Suite\AI\Optimizer::needs( $id ) ) ) ) );
+			return $ok ? true : $no( __( 'The AI may not be used for this page (type, status or noindex).', 'seo-suite' ), 400 );
 		}
 		if ( in_array( $action, array( 'noindex', 'merge', 'trash' ), true ) ) {
 			$p = Stability::protection( $type, $id );

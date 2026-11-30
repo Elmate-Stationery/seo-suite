@@ -51,6 +51,16 @@ final class Opportunities {
 		return (int) $wpdb->insert_id;
 	}
 
+	/** Take back undecided ones of a page that are no longer true. Without a key: all of this kind. */
+	public static function withdraw( $source, $kind, $type, $id, $key = null ) {
+		global $wpdb;
+		$where = array( 'source' => $source, 'kind' => $kind, 'object_type' => $type, 'object_id' => (int) $id, 'status' => 'new' );
+		if ( null !== $key ) {
+			$where['fp'] = md5( implode( '|', array( $source, $kind, $type, $id, $key ) ) );
+		}
+		$wpdb->delete( self::t(), $where ); // phpcs:ignore WordPress.DB
+	}
+
 	/** Undecided ones that were not found again. */
 	public static function expire( $source, $since ) {
 		global $wpdb;
