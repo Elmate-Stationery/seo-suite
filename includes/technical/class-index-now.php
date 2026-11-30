@@ -1,14 +1,16 @@
 <?php
 /**
- * IndexNow: notifies participating search engines when public content changes.
+ * IndexNow: tells participating search engines (Bing, Yandex, Seznam, Naver …; not Google) which addresses changed.
+ *
+ * Addresses wait in a small queue, are sent together, and every answer is kept. An accepted notice means the engine
+ * received the address. It is never treated as proof that a page was indexed.
  *
  * @package SEO_Suite
  */
 
 namespace SEO_Suite\Technical;
 
-use SEO_Suite\Frontend\Context;
-use SEO_Suite\Frontend\Meta_Resolver;
+use SEO_Suite\Database;
 use SEO_Suite\Options;
 
 defined( 'ABSPATH' ) || exit;
@@ -17,14 +19,20 @@ final class Index_Now {
 
 	const VAR        = 'seo_indexnow';
 	const KEY_OPTION = 'seo_suite_indexnow_key';
+	const CRON       = 'seo_suite_indexnow';
+	const ENDPOINT   = 'https://api.indexnow.org/indexnow';
+	const BATCH      = 500;
+	const TRIES      = 5;
 
 	public function register() {
 		add_action( 'init', array( $this, 'rewrites' ) );
 		add_filter( 'query_vars', array( $this, 'query_vars' ) );
 		add_action( 'template_redirect', array( $this, 'serve_key' ), 0 );
 		if ( Options::enabled( 'enable_index_now' ) ) {
-			add_action( 'transition_post_status', array( $this, 'on_transition' ), 20, 3 );
+			add_action( 'seo_suite_url_changed', array( __CLASS__, 'add' ), 10, 3 );
+			add_action( self::CRON, array( __CLASS__, 'send' ) );
 		}
+		add_action( 'seo_suite_daily', array( __CLASS__, 'purge' ) );
 	}
 
 	public function rewrites() {
@@ -61,48 +69,132 @@ final class Index_Now {
 		status_header( 404 );
 	}
 
-	public function on_transition( $new, $old, $post ) {
-		if ( ! $post instanceof \WP_Post || 'publish' !== $new && 'publish' !== $old ) {
-			return;
-		}
-		if ( ! in_array( $post->post_type, Options::post_types(), true ) || wp_is_post_revision( $post ) ) {
-			return;
-		}
-		if ( '0' === (string) get_option( 'blog_public' ) || 'production' !== wp_get_environment_type() ) {
-			return;
-		}
-		// Only ping for pages search engines may index.
-		$robots = Meta_Resolver::robots( Context::for_post( $post ) );
-		if ( 'publish' === $new && ! $robots['index'] ) {
-			return;
-		}
-		$transient = 'seo_suite_in_' . $post->ID;
-		if ( get_transient( $transient ) ) {
-			return;
-		}
-		set_transient( $transient, 1, 10 * MINUTE_IN_SECONDS );
+	/* Queue ----------------------------------------------------------------- */
 
-		$url = get_permalink( $post );
-		if ( $url ) {
-			self::ping( $url );
+	/** Public, live sites only. */
+	public static function allowed() {
+		return '0' !== (string) get_option( 'blog_public' ) && 'production' === wp_get_environment_type();
+	}
+
+	/** Put an address in the queue. An address already waiting, or sent in the last 10 minutes, is not repeated. */
+	public static function add( $url, $reason = 'updated', $post_id = 0 ) {
+		global $wpdb;
+		$url = (string) $url;
+		if ( '' === $url || ! self::allowed() ) {
+			return false;
+		}
+		$t    = Database::table( 'indexnow' );
+		$hash = md5( $url );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$busy = $wpdb->get_row( $wpdb->prepare( "SELECT id, status, reason FROM `{$t}` WHERE url_hash = %s AND ( status = 'queued' OR ( status = 'sent' AND sent_at > %s ) ) ORDER BY id DESC LIMIT 1", $hash, gmdate( 'Y-m-d H:i:s', time() - 10 * MINUTE_IN_SECONDS ) ), ARRAY_A );
+		// phpcs:enable
+		if ( $busy && ( 'queued' === $busy['status'] || $busy['reason'] === $reason ) ) {
+			return false;
+		}
+		$ok = $wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$t,
+			array(
+				'url'        => $url,
+				'url_hash'   => $hash,
+				'post_id'    => (int) $post_id,
+				'reason'     => substr( $reason, 0, 20 ),
+				'status'     => 'queued',
+				'created_at' => gmdate( 'Y-m-d H:i:s' ),
+				'next_at'    => gmdate( 'Y-m-d H:i:s' ),
+			)
+		);
+		self::schedule( 60 );
+		return (bool) $ok;
+	}
+
+	private static function schedule( $in ) {
+		if ( ! wp_next_scheduled( self::CRON ) ) {
+			wp_schedule_single_event( time() + $in, self::CRON );
 		}
 	}
 
-	public static function ping( $url ) {
-		$key = self::key();
-		wp_remote_get(
-			add_query_arg(
-				array(
-					'url'         => rawurlencode( $url ),
-					'key'         => $key,
-					'keyLocation' => rawurlencode( home_url( '/' . $key . '.txt' ) ),
-				),
-				'https://api.indexnow.org/indexnow'
-			),
+	/** Send what is due. @return array{sent:int,code:int} */
+	public static function send() {
+		global $wpdb;
+		$t   = Database::table( 'indexnow' );
+		$now = gmdate( 'Y-m-d H:i:s' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, url, tries FROM `{$t}` WHERE status = 'queued' AND next_at <= %s ORDER BY id ASC LIMIT %d", $now, self::BATCH ), ARRAY_A );
+		if ( ! $rows || ! self::allowed() ) {
+			return array( 'sent' => 0, 'code' => 0 );
+		}
+		$res  = wp_remote_post(
+			self::ENDPOINT,
 			array(
-				'blocking' => false,
-				'timeout'  => 3,
+				'timeout' => 15,
+				'headers' => array( 'Content-Type' => 'application/json; charset=utf-8' ),
+				'body'    => wp_json_encode(
+					array(
+						'host'        => wp_parse_url( home_url(), PHP_URL_HOST ),
+						'key'         => self::key(),
+						'keyLocation' => home_url( '/' . self::key() . '.txt' ),
+						'urlList'     => array_values( wp_list_pluck( $rows, 'url' ) ),
+					)
+				),
 			)
 		);
+		$code = is_wp_error( $res ) ? 0 : (int) wp_remote_retrieve_response_code( $res );
+		$note = is_wp_error( $res ) ? $res->get_error_message() : self::explain( $code );
+		$ids  = implode( ',', array_map( 'intval', wp_list_pluck( $rows, 'id' ) ) );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( 200 === $code || 202 === $code ) {
+			$wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET status = 'sent', code = %d, note = %s, sent_at = %s, tries = tries + 1 WHERE id IN ({$ids})", $code, $note, $now ) );
+			return array( 'sent' => count( $rows ), 'code' => $code );
+		}
+		$retry = 0 === $code || 429 === $code || $code >= 500;
+		foreach ( $rows as $r ) {
+			$tries = (int) $r['tries'] + 1;
+			$again = $retry && $tries < self::TRIES;
+			$wait  = min( DAY_IN_SECONDS, 10 * MINUTE_IN_SECONDS * pow( 3, $tries - 1 ) );
+			$after = 429 === $code ? (int) wp_remote_retrieve_header( $res, 'retry-after' ) : 0;
+			$wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET status = %s, code = %d, note = %s, tries = %d, next_at = %s WHERE id = %d", $again ? 'queued' : 'failed', $code, substr( $note, 0, 190 ), $tries, gmdate( 'Y-m-d H:i:s', time() + max( $wait, $after ) ), (int) $r['id'] ) );
+		}
+		// phpcs:enable
+		if ( $retry ) {
+			self::schedule( 11 * MINUTE_IN_SECONDS );
+		}
+		return array( 'sent' => 0, 'code' => $code );
+	}
+
+	private static function explain( $code ) {
+		$map = array(
+			200 => __( 'Received by IndexNow. This does not mean the page is indexed.', 'seo-suite' ),
+			202 => __( 'Received; the key is still being checked. This does not mean the page is indexed.', 'seo-suite' ),
+			400 => __( 'The request was not accepted (invalid format).', 'seo-suite' ),
+			403 => __( 'The key file could not be verified. Check that it opens in a browser.', 'seo-suite' ),
+			422 => __( 'The addresses do not belong to this site, or the key does not match.', 'seo-suite' ),
+			429 => __( 'Too many requests. Will try again later.', 'seo-suite' ),
+		);
+		return isset( $map[ $code ] ) ? $map[ $code ] : 'HTTP ' . $code;
+	}
+
+	/** @return array[] newest first */
+	public static function log( $limit = 100 ) {
+		global $wpdb;
+		$t = Database::table( 'indexnow' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, url, post_id, reason, status, code, note, tries, created_at, sent_at FROM `{$t}` ORDER BY id DESC LIMIT %d", (int) $limit ), ARRAY_A );
+	}
+
+	/** Try a failed address again. */
+	public static function retry( $id ) {
+		global $wpdb;
+		$t = Database::table( 'indexnow' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$n = $wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET status = 'queued', tries = 0, next_at = %s WHERE id = %d AND status = 'failed'", gmdate( 'Y-m-d H:i:s' ), (int) $id ) );
+		self::schedule( 5 );
+		return (bool) $n;
+	}
+
+	public static function purge() {
+		global $wpdb;
+		$t = Database::table( 'indexnow' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$t}` WHERE created_at < %s", gmdate( 'Y-m-d H:i:s', time() - 90 * DAY_IN_SECONDS ) ) );
 	}
 }

@@ -18,20 +18,29 @@ defined( 'ABSPATH' ) || exit;
 
 $counts  = Store::counts();
 $pending = isset( $counts['pending'] ) ? (int) $counts['pending'] : 0;
+$drafts  = \SEO_Suite\Content\Jobs::counts();
+$drafts  = ( isset( $drafts['draft'] ) ? $drafts['draft'] : 0 ) + ( isset( $drafts['questions'] ) ? $drafts['questions'] : 0 );
+$manage  = current_user_can( \SEO_Suite\Capabilities::MANAGE );
 
 View::render( 'partials/header', array( 'page_title' => __( 'AI Agent', 'seo-suite' ) ) );
 View::render(
 	'partials/sidebar',
 	array(
 		'active' => $tab,
-		'items'  => array(
+		'items'  => array_values( array_filter( array(
 			array( 'key' => 'dashboard', 'label' => __( 'Dashboard', 'seo-suite' ), 'url' => Menu::url( 'ai-agent' ) ),
 			array( 'key' => 'review', 'label' => __( 'Review queue', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'review' ) ), 'badge' => $pending ? (string) $pending : '' ),
+			array( 'key' => 'content', 'label' => __( 'Content', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'content' ) ), 'badge' => $drafts ? (string) $drafts : '' ),
+			array( 'key' => 'links', 'label' => __( 'Links', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'links' ) ) ),
 			array( 'key' => 'insights', 'label' => __( 'Insights & tools', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'insights' ) ) ),
 			array( 'key' => 'research', 'label' => __( 'Keywords & competitors', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'research' ) ) ),
+			array( 'key' => 'competitors', 'label' => __( 'Competitors', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'competitors' ) ), 'badge' => \SEO_Suite\Evidence\Alerts::open( 'competitor' ) ? (string) \SEO_Suite\Evidence\Alerts::open( 'competitor' ) : '' ),
+			array( 'key' => 'results', 'label' => __( 'Results & indexing', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'results' ) ), 'badge' => \SEO_Suite\Evidence\Alerts::open() ? (string) \SEO_Suite\Evidence\Alerts::open() : '' ),
 			array( 'key' => 'settings', 'label' => __( 'Settings', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'settings' ) ) ),
 			array( 'key' => 'log', 'label' => __( 'Activity log', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'log' ) ) ),
-		),
+		), static function ( $i ) use ( $manage ) {
+			return $manage || in_array( $i['key'], array( 'content', 'links', 'review' ), true );
+		} ) ),
 	)
 );
 ?>
@@ -42,7 +51,12 @@ View::render(
 		'tab'          => $tab,
 		'settingsUrl'  => Menu::url( 'ai-agent', array( 'tab' => 'settings' ) ),
 		'reviewUrl'    => Menu::url( 'ai-agent', array( 'tab' => 'review' ) ),
+		'contentUrl'   => Menu::url( 'ai-agent', array( 'tab' => 'content' ) ),
+		'manage'       => $manage,
+		// phpcs:ignore WordPress.Security.NonceVerification
+		'start'        => array( 'opportunity' => isset( $_GET['opportunity'] ) ? absint( $_GET['opportunity'] ) : 0, 'type' => isset( $_GET['type'] ) && 'term' === $_GET['type'] ? 'term' : 'post', 'obj' => isset( $_GET['obj'] ) ? absint( $_GET['obj'] ) : 0, 'job' => isset( $_GET['job'] ) ? absint( $_GET['job'] ) : 0 ),
 		'configured'   => Settings::is_configured(),
+		'ownTabs'      => array_keys( \SEO_Suite\AI\Agent::SCREENS ),
 		'pages'        => array(),
 	);
 	if ( in_array( $tab, array( 'research', 'insights' ), true ) ) {
@@ -121,6 +135,18 @@ View::render(
 							<p class="seo-field__help"><?php esc_html_e( 'Create a service account in Google Cloud, enable the Search Console API, download its JSON key, then add its client_email as a Restricted user in Search Console. Read-only access is used. Stored encrypted.', 'seo-suite' ); ?></p>
 							<?php if ( Secrets::has( 'gsc' ) ) : ?>
 								<label class="seo-ai__clear"><input type="checkbox" name="clear_gsc" value="1"> <?php esc_html_e( 'Remove the saved service account', 'seo-suite' ); ?></label>
+							<?php endif; ?>
+						<?php endif; ?>
+					</div>
+					<div class="seo-field">
+						<label class="seo-field__label" for="seo-ai-key-dataforseo"><?php esc_html_e( 'Keyword service: DataForSEO login:password', 'seo-suite' ); ?></label>
+						<?php if ( 'constant' === Secrets::source( 'dataforseo' ) ) : ?>
+							<p class="seo-field__help"><?php esc_html_e( 'Set in wp-config.php (SEO_SUITE_DATAFORSEO_KEY).', 'seo-suite' ); ?></p>
+						<?php else : ?>
+							<input type="password" class="seo-input" id="seo-ai-key-dataforseo" name="key_dataforseo" autocomplete="new-password" spellcheck="false" placeholder="<?php echo esc_attr( Secrets::has( 'dataforseo' ) ? Secrets::hint( 'dataforseo' ) . ' — ' . __( 'saved. Type to replace.', 'seo-suite' ) : 'login:password' ); ?>">
+							<p class="seo-field__help"><?php esc_html_e( 'Optional. Delivers search volume and difficulty. It is only asked when you press a button, and it charges for each question. Without a service these figures stay empty; they are never estimated.', 'seo-suite' ); ?></p>
+							<?php if ( Secrets::has( 'dataforseo' ) ) : ?>
+								<label class="seo-ai__clear"><input type="checkbox" name="clear_dataforseo" value="1"> <?php esc_html_e( 'Remove the saved login', 'seo-suite' ); ?></label>
 							<?php endif; ?>
 						<?php endif; ?>
 					</div>

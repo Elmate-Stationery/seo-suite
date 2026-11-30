@@ -137,7 +137,7 @@ final class Sitemaps {
 		$sql = $wpdb->prepare( "p.post_type = %s AND p.post_status = 'publish' AND p.post_password = ''", $post_type );
 		$exclude = "p.ID NOT IN (SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_seo_noindex' AND meta_value = '1')";
 		$sql    .= " AND p.ID NOT IN (SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_seo_sitemap_exclude' AND meta_value = '1')";
-		$ids     = $this->excluded_ids( 'exclude_post_ids' );
+		$ids     = array_merge( $this->excluded_ids( 'exclude_post_ids' ), $this->off_canonical_posts( $post_type ), array_map( 'absint', (array) apply_filters( 'seo_suite_sitemap_excluded_posts', array(), $post_type ) ) );
 		if ( $ids ) {
 			$sql .= ' AND p.ID NOT IN (' . implode( ',', array_map( 'intval', $ids ) ) . ')';
 		}
@@ -147,6 +147,45 @@ final class Sitemaps {
 			$sql .= ' AND ' . $exclude;
 		}
 		return $sql;
+	}
+
+	private $off = array();
+
+	/** Pages that name another address as the original do not belong in the sitemap. */
+	private function off_canonical_posts( $post_type ) {
+		global $wpdb;
+		if ( isset( $this->off[ $post_type ] ) ) {
+			return $this->off[ $post_type ];
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT p.ID, m.meta_value FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_seo_canonical' WHERE p.post_type = %s AND p.post_status = 'publish' AND m.meta_value <> ''", $post_type ) );
+		$out  = array();
+		foreach ( $rows as $r ) {
+			if ( ! self::same_address( $r->meta_value, get_permalink( (int) $r->ID ) ) ) {
+				$out[] = (int) $r->ID;
+			}
+		}
+		$this->off[ $post_type ] = $out;
+		return $out;
+	}
+
+	private function off_canonical_terms( $taxonomy ) {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT tt.term_id, m.meta_value FROM {$wpdb->term_taxonomy} tt INNER JOIN {$wpdb->termmeta} m ON m.term_id = tt.term_id AND m.meta_key = '_seo_canonical' WHERE tt.taxonomy = %s AND m.meta_value <> ''", $taxonomy ) );
+		$out  = array();
+		foreach ( $rows as $r ) {
+			$link = get_term_link( (int) $r->term_id, $taxonomy );
+			if ( ! is_wp_error( $link ) && ! self::same_address( $r->meta_value, $link ) ) {
+				$out[] = (int) $r->term_id;
+			}
+		}
+		return $out;
+	}
+
+	private static function same_address( $a, $b ) {
+		$a = '' !== $a && '/' === $a[0] && 0 !== strpos( $a, '//' ) ? home_url( $a ) : $a;
+		return untrailingslashit( set_url_scheme( $a, 'https' ) ) === untrailingslashit( set_url_scheme( (string) $b, 'https' ) );
 	}
 
 	private function post_count( $post_type ) {
@@ -160,7 +199,7 @@ final class Sitemaps {
 		global $wpdb;
 		$where = $this->post_where( $post_type );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		return $wpdb->get_var( "SELECT MAX(p.post_modified_gmt) FROM {$wpdb->posts} p WHERE {$where}" );
+		return $wpdb->get_var( "SELECT MAX(COALESCE(lm.meta_value, p.post_modified_gmt)) FROM {$wpdb->posts} p LEFT JOIN {$wpdb->postmeta} lm ON lm.post_id = p.ID AND lm.meta_key = '_seo_lastmod' WHERE {$where}" );
 	}
 
 	private function term_meta_query() {
@@ -187,7 +226,7 @@ final class Sitemaps {
 				'number'     => $number,
 				'offset'     => $offset,
 				'orderby'    => 'term_id',
-				'exclude'    => $this->excluded_ids( 'exclude_term_ids' ),
+				'exclude'    => array_merge( $this->excluded_ids( 'exclude_term_ids' ), $this->off_canonical_terms( $taxonomy ) ),
 				'meta_query' => $this->term_meta_query(), // phpcs:ignore WordPress.DB.SlowDBQuery
 			)
 		);
@@ -199,11 +238,51 @@ final class Sitemaps {
 				'taxonomy'   => $taxonomy,
 				'hide_empty' => true,
 				'fields'     => 'count',
-				'exclude'    => $this->excluded_ids( 'exclude_term_ids' ),
+				'exclude'    => array_merge( $this->excluded_ids( 'exclude_term_ids' ), $this->off_canonical_terms( $taxonomy ) ),
 				'meta_query' => $this->term_meta_query(), // phpcs:ignore WordPress.DB.SlowDBQuery
 			)
 		);
 		return is_wp_error( $terms ) ? 0 : (int) $terms;
+	}
+
+	/** When each term's listing last really changed: its own text or a page in it (sub-terms included). */
+	private function term_lastmods( $taxonomy ) {
+		global $wpdb;
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery
+		$rows = (array) $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT tt.term_id, tt.parent, MAX(COALESCE(lm.meta_value, p.post_modified_gmt)) AS m, MAX(tm.meta_value) AS own
+				FROM {$wpdb->term_taxonomy} tt
+				LEFT JOIN {$wpdb->term_relationships} tr ON tr.term_taxonomy_id = tt.term_taxonomy_id
+				LEFT JOIN {$wpdb->posts} p ON p.ID = tr.object_id AND p.post_status = 'publish'
+				LEFT JOIN {$wpdb->postmeta} lm ON lm.post_id = p.ID AND lm.meta_key = '_seo_lastmod'
+				LEFT JOIN {$wpdb->termmeta} tm ON tm.term_id = tt.term_id AND tm.meta_key = '_seo_lastmod'
+				WHERE tt.taxonomy = %s GROUP BY tt.term_id, tt.parent",
+				$taxonomy
+			)
+		);
+		// phpcs:enable
+		$out    = array();
+		$parent = array();
+		foreach ( $rows as $r ) {
+			$out[ (int) $r->term_id ]    = max( (string) $r->m, (string) $r->own );
+			$parent[ (int) $r->term_id ] = (int) $r->parent;
+		}
+		foreach ( $parent as $id => $up ) {
+			for ( $i = 0; $up && $i < 10; $i++ ) {
+				if ( isset( $out[ $up ] ) && $out[ $id ] > $out[ $up ] ) {
+					$out[ $up ] = $out[ $id ];
+				}
+				$up = isset( $parent[ $up ] ) ? $parent[ $up ] : 0;
+			}
+		}
+		return $out;
+	}
+
+	private function author_lastmod( $user_id ) {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		return $wpdb->get_var( $wpdb->prepare( "SELECT MAX(post_modified_gmt) FROM {$wpdb->posts} WHERE post_author = %d AND post_status = 'publish' AND post_type = 'post'", $user_id ) );
 	}
 
 	/** Authors allowed in the sitemap (excludes users who opted out of search results). */
@@ -251,8 +330,10 @@ final class Sitemaps {
 				continue;
 			}
 			$pages = max( 1, (int) ceil( $count / $per ) );
+			$mods  = $this->term_lastmods( $tax );
+			$last  = $mods ? max( $mods ) : null;
 			for ( $i = 1; $i <= $pages; $i++ ) {
-				$entries[] = array( home_url( '/' . $tax . '-sitemap' . ( $i > 1 ? $i : '' ) . '.xml' ), null );
+				$entries[] = array( home_url( '/' . $tax . '-sitemap' . ( $i > 1 ? $i : '' ) . '.xml' ), $last ? $last : null );
 			}
 		}
 
@@ -293,6 +374,7 @@ final class Sitemaps {
 					}
 				}
 			}
+			update_postmeta_cache( array_map( 'intval', wp_list_pluck( (array) $rows, 'ID' ) ) );
 			$front = ( 'page' === get_option( 'show_on_front' ) ) ? (int) get_option( 'page_on_front' ) : 0;
 			foreach ( (array) $rows as $row ) {
 				$loc = (int) $row->ID === $front ? home_url( '/' ) : get_permalink( (int) $row->ID );
@@ -301,22 +383,23 @@ final class Sitemaps {
 				}
 				$urls[] = array(
 					'loc'     => $loc,
-					'lastmod' => $row->post_modified_gmt,
+					'lastmod' => (int) $row->ID === (int) get_option( 'page_for_posts' ) ? max( (string) $this->post_lastmod( 'post' ), (string) $row->post_modified_gmt ) : Change_Tracker::lastmod( (int) $row->ID, $row->post_modified_gmt ),
 					'images'  => $content ? $this->post_images( (int) $row->ID, $row->post_content ) : array(),
 				);
 			}
 		} elseif ( in_array( $type, $this->taxonomies(), true ) ) {
 			$terms = $this->taxonomy_terms( $type, $offset, $per );
+			$mods  = $this->term_lastmods( $type );
 			foreach ( is_wp_error( $terms ) ? array() : $terms as $term ) {
 				$link = get_term_link( $term );
 				if ( ! is_wp_error( $link ) ) {
-					$urls[] = array( 'loc' => $link, 'lastmod' => null, 'images' => array() );
+					$urls[] = array( 'loc' => $link, 'lastmod' => ! empty( $mods[ $term->term_id ] ) ? $mods[ $term->term_id ] : null, 'images' => array() );
 				}
 			}
 		} elseif ( 'author' === $type && $this->authors_enabled() ) {
 			$users = get_users( $this->author_query_args( array( 'number' => $per, 'offset' => $offset ) ) );
 			foreach ( $users as $u ) {
-				$urls[] = array( 'loc' => get_author_posts_url( (int) $u->ID ), 'lastmod' => null, 'images' => array() );
+				$urls[] = array( 'loc' => get_author_posts_url( (int) $u->ID ), 'lastmod' => $this->author_lastmod( (int) $u->ID ), 'images' => array() );
 			}
 		} else {
 			return null;

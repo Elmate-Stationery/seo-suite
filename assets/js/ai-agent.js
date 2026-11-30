@@ -83,7 +83,7 @@
 
 	function dashboard() {
 		rootEl.textContent = '';
-		var c = card( __( 'AI SEO Agent' ), __( 'Claude or ChatGPT writes titles, descriptions, keyphrases and image alt text for your pages and products. You decide how much is automatic.' ) );
+		var c = card( __( 'AI SEO Agent' ), __( 'The AI writes titles, descriptions, keyphrases and image alt text for your pages and products. You decide how much is automatic.' ) );
 		rootEl.appendChild( c );
 		var body = h( 'div' );
 		c.appendChild( body );
@@ -101,6 +101,19 @@
 			if ( s.enabled && s.cron_off ) {
 				body.appendChild( note( __( 'WP-Cron is disabled on this site (DISABLE_WP_CRON). Background runs need a real server cron job calling wp-cron.php. You can still use "Process queue now".' ) ) );
 			}
+			if ( s.pause ) {
+				var pauseBox = h( 'div' );
+				pauseBox.appendChild( note( __( 'The queue is paused.' ) + ' ' + s.pause.message + ' ' + ( s.pause.manual ? __( 'Fix this in the settings, then resume.' ) : fmt( 'It will try again after %s.', new Date( s.pause.until * 1000 ).toLocaleString() ) ), 'error' ) );
+				var resumeBtn = btn( __( 'Resume now' ), 'seo-button--secondary', function () {
+					busy( resumeBtn, true );
+					api( 'ai/queue/resume', 'POST', {} ).then( dashboard ).catch( function ( e ) {
+						busy( resumeBtn, false );
+						pauseBox.appendChild( note( e.message, 'error' ) );
+					} );
+				} );
+				pauseBox.appendChild( h( 'p', null, resumeBtn, ' ', h( 'a', { 'class': 'seo-button seo-button--secondary', href: cfg.settingsUrl, text: __( 'Open settings' ) } ) ) );
+				body.appendChild( pauseBox );
+			}
 			var auto = s.enabled ? __( 'On' ) : __( 'Off' );
 			var next = s.next_run ? new Date( s.next_run * 1000 ).toLocaleString() : '-';
 			body.appendChild( h( 'div', { 'class': 'seo-ai-grid' },
@@ -109,7 +122,8 @@
 				stat( n( 'applied' ), __( 'Applied' ) ),
 				stat( n( 'failed' ), __( 'Failed' ) ),
 				stat( s.usage + ( s.limit ? ' / ' + s.limit : '' ), __( 'AI requests today' ) ),
-				stat( ( s.tokens.in + s.tokens.out ).toLocaleString(), __( 'Tokens today' ) )
+				stat( ( s.tokens.in + s.tokens.out ).toLocaleString(), __( 'Tokens today' ) ),
+				s.month ? stat( '$' + Number( s.month.cost || 0 ).toFixed( 2 ) + ( s.month.limit ? ' / $' + s.month.limit : '' ) + ( s.month.unknown ? ' + ?' : '' ), s.month.unknown ? fmt( 'AI cost this month (%d requests without a known price)', s.month.unknown ) : __( 'AI cost this month' ) ) : null
 			) );
 			body.appendChild( h( 'p', { 'class': 'seo-card__desc', text: fmt( 'Background automation: %s. Next run: %s. Mode: %s.', auto, next, s.mode ) } ) );
 
@@ -121,6 +135,12 @@
 			var scanBtn = btn( __( 'Find pages that need SEO work' ), 'seo-button--secondary', function () {
 				busy( scanBtn, true );
 				var total = 0, queued = 0;
+				api( 'ai/estimate' ).then( function ( e ) {
+					var cost = e.low !== null ? fmt( 'Expected cost: %s to %s USD, based on %d earlier requests.', e.low, e.high, e.based_on ) : __( 'Expected cost: not known yet (fewer than 3 earlier requests, or no price for this model).' );
+					if ( ! window.confirm( fmt( 'Up to %d pages will be checked.', e.pages ) + ' ' + cost + ' ' + __( 'Checking is free; AI cost starts when the queue is processed. Continue?' ) ) ) { busy( scanBtn, false ); return; }
+					startScan();
+				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); busy( scanBtn, false ); } );
+				function startScan() {
 				var step = function ( reset ) {
 					return api( 'ai/scan', 'POST', { reset: !! reset } ).then( function ( r ) {
 						total += r.scanned; queued += r.queued;
@@ -131,6 +151,7 @@
 				step( true ).then( function () {
 					statusEl( msg, fmt( 'Done. Checked %d pages, added %d to the queue.', total, queued ), 'ok' );
 				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } ).then( function () { busy( scanBtn, false ); } );
+				}
 			} );
 
 			var runBtn = btn( __( 'Process queue now' ), 'seo-button--primary', function () {
@@ -144,6 +165,7 @@
 						bar.style.width = Math.min( 100, first ? ( ( done + failed ) / first ) * 100 : 100 ) + '%';
 						msg.textContent = fmt( 'Processed %d (failed %d). %d left…', done + failed, failed, r.remaining );
 						if ( r.limit ) { return { limit: true, error: r.error }; }
+						if ( r.paused ) { return { limit: true, error: __( 'The queue is paused.' ) + ' ' + r.error }; }
 						if ( r.remaining > 0 && r.done + r.failed > 0 ) { return step(); }
 						return r;
 					} );
@@ -180,9 +202,10 @@
 		'long': 'Long in search results',
 		'short': 'Short for a snippet',
 		not_in_text: 'Keyphrase not found in the page text',
-		much_shorter: 'Much shorter than the current text'
+		much_shorter: 'Much shorter than the current text',
+		claim: 'Says something the items of the category may not support'
 	};
-	var STATE_LABEL = { applied: 'Applied', rejected: 'Rejected', stale: 'Changed since the suggestion, not applied', reverted: 'Reverted', failed: 'Failed' };
+	var STATE_LABEL = { applied: 'Applied', rejected: 'Rejected', stale: 'Changed since the suggestion, not applied', outdated: 'Page was rewritten, suggestion is out of date', replaced: 'Replaced by a newer suggestion', kept: 'Edited after it was applied, not reverted', reverted: 'Reverted', failed: 'Failed' };
 
 	var review = { status: 'pending', page: 1 };
 
@@ -242,7 +265,7 @@
 				var pending = it.status === 'pending';
 				var long = it.key === 'post:post_content' || it.new.length > 90;
 				var input = long ? h( 'textarea', { rows: it.key === 'post:post_content' ? 8 : 3, disabled: ! pending, value: it.new } ) : h( 'input', { type: 'text', disabled: ! pending, value: it.new } );
-				var cb = h( 'input', { type: 'checkbox', checked: pending && it.key.indexOf( 'post:' ) !== 0, disabled: ! pending } );
+				var cb = h( 'input', { type: 'checkbox', checked: pending && ! /^(post|faq):/.test( it.key ), disabled: ! pending } );
 				if ( pending ) { fields.push( { key: it.key, cb: cb, input: input, item: it } ); }
 				var row = h( 'div', { 'class': 'seo-ai-item' }, cb, h( 'div', null,
 					h( 'div', { 'class': 'seo-ai-item__label', text: it.label } ),
@@ -250,11 +273,20 @@
 					input,
 					it.preview ? h( 'div', { 'class': 'seo-ai-old', text: __( 'In search results: ' ) + it.preview } ) : null,
 					( it.warn || [] ).map( function ( w ) { return h( 'span', { 'class': 'seo-ai-warn', text: __( WARN[ w ] || w ) } ); } ),
+					( it.claims || [] ).map( function ( c ) { return h( 'div', { 'class': 'seo-ai-warn', text: c.text } ); } ),
+					it.held ? h( 'div', { 'class': 'seo-ai-warn', text: it.held.text } ) : null,
 					pending ? null : h( 'div', { 'class': 'seo-ai-done', text: __( STATE_LABEL[ it.status ] || it.status ) } )
 				) );
 				wrap.appendChild( row );
 			} );
 
+			( p.checks || [] ).forEach( function ( c ) {
+				if ( c.level !== 'ok' ) { wrap.appendChild( note( c.text, c.level === 'error' ? 'error' : '' ) ); }
+			} );
+			if ( p.meta && p.meta.prompt ) {
+				var ev = p.meta.evidence || {};
+				wrap.appendChild( h( 'p', { 'class': 'seo-ai-prop__meta', text: fmt( 'Inspection: prompt %s', p.meta.prompt ) + ( ev.words !== undefined ? ' · ' + fmt( '%d words read', ev.words ) : '' ) + ( p.meta.cost !== null && p.meta.cost !== undefined ? ' · $' + Number( p.meta.cost ).toFixed( 4 ) : ' · ' + __( 'cost not known' ) ) } ) );
+			}
 			var msg = h( 'span', { 'class': 'seo-form__status', role: 'status', 'aria-live': 'polite' } );
 			var actions = h( 'div', { 'class': 'seo-ai-actions' } );
 			function post( path, body, label ) {
@@ -267,7 +299,8 @@
 				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } );
 			}
 			var hasPending = fields.length > 0;
-			var hasStale = ( p.items || [] ).some( function ( i ) { return i.status === 'stale'; } );
+			var staleKeys = ( p.items || [] ).filter( function ( i ) { return i.status === 'stale'; } ).map( function ( i ) { return i.key; } );
+			var hasStale = staleKeys.length > 0;
 			if ( hasPending ) {
 				actions.appendChild( btn( __( 'Apply selected' ), 'seo-button--primary', function () {
 					var keys = [], edits = {};
@@ -280,12 +313,25 @@
 					if ( ! keys.length ) { statusEl( msg, __( 'Tick at least one item.' ), 'error' ); return; }
 					post( 'ai/proposals/' + p.id + '/apply', { keys: keys, edits: edits } );
 				} ) );
+			}
+			var heldKeys = fields.filter( function ( f ) { return f.item.held; } ).map( function ( f ) { return f.key; } );
+			if ( heldKeys.length ) {
+				actions.appendChild( btn( __( 'Apply waiting items with a reason' ), 'seo-button--secondary', function () {
+					var why = window.prompt( __( 'These items are held back because the page is protected or still being measured. Why should they be applied now? The reason is kept in the history.' ) );
+					if ( why && why.trim() ) {
+						var edits = {};
+						fields.forEach( function ( f ) { if ( f.item.held && f.input.value !== f.item.new ) { edits[ f.key ] = f.input.value; } } );
+						post( 'ai/proposals/' + p.id + '/apply', { keys: heldKeys, edits: edits, reason: why.trim() } );
+					}
+				} ) );
+			}
+			if ( hasPending || hasStale ) {
 				actions.appendChild( btn( __( 'Reject' ), 'seo-button--secondary', function () { post( 'ai/proposals/' + p.id + '/reject', {} ); } ) );
 			}
 			if ( hasStale ) {
 				actions.appendChild( btn( __( 'Apply anyway' ), 'seo-button--secondary', function () {
 					if ( window.confirm( __( 'These values were changed after the AI made its suggestion. Overwrite them?' ) ) ) {
-						post( 'ai/proposals/' + p.id + '/apply', { force: true } );
+						post( 'ai/proposals/' + p.id + '/apply', { keys: staleKeys, force: true } );
 					}
 				} ) );
 			}
@@ -294,7 +340,7 @@
 					if ( window.confirm( __( 'Put the previous values back?' ) ) ) { post( 'ai/proposals/' + p.id + '/revert', {} ); }
 				} ) );
 			}
-			if ( [ 'failed', 'skipped', 'rejected' ].indexOf( p.status ) !== -1 ) {
+			if ( [ 'failed', 'skipped', 'rejected', 'outdated', 'replaced' ].indexOf( p.status ) !== -1 && cfg.manage ) {
 				actions.appendChild( btn( __( 'Try again' ), 'seo-button--secondary', function () {
 					statusEl( msg, __( 'Queued.' ), 'ok' );
 					api( 'ai/proposals/' + p.id + '/requeue', 'POST', {} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } );
@@ -311,7 +357,7 @@
 
 	function researchTab() {
 		rootEl.textContent = '';
-		var kw = card( __( 'Keyword ideas' ), __( 'Real Google autocomplete queries plus AI analysis (with web search when enabled). There is no search-volume data here; difficulty is an estimate.' ) );
+		var kw = card( __( 'Keyword ideas' ), __( 'Real Google autocomplete queries plus AI analysis (with web search when enabled). Search volume, difficulty and rankings: no data from these sources, so none is shown.' ) );
 		var seed = h( 'input', { type: 'text', 'class': 'seo-input', placeholder: __( 'Topic or keyword, e.g. leather wallets' ) } );
 		var lang = h( 'input', { type: 'text', 'class': 'seo-input seo-input--short', placeholder: __( 'Language (optional)' ) } );
 		var country = h( 'input', { type: 'text', 'class': 'seo-input seo-input--short', placeholder: __( 'Country (optional)' ) } );
@@ -362,14 +408,15 @@
 	}
 
 	function renderKeywords( out, r ) {
-		if ( ! r.web_search ) { out.appendChild( note( __( 'Web search was off, so "trending" is limited to what the model already knows.' ) ) ); }
+		if ( r.metrics ) { out.appendChild( note( r.metrics ) ); }
+		if ( ! r.web_search ) { out.appendChild( note( __( 'Web search was off, so there are no recent developments with sources.' ) ) ); }
 		if ( r.notes ) { out.appendChild( note( r.notes, 'ok' ) ); }
 		if ( r.keywords.length ) {
-			section( out, __( 'Keyword ideas' ), table( [ __( 'Keyword' ), __( 'Intent' ), __( 'Difficulty (estimate)' ), __( 'Why' ), __( 'Content idea' ) ],
-				r.keywords.map( function ( k ) { return [ k.keyword, k.intent, k.difficulty_estimate, k.why, k.content_idea ]; } ) ) );
+			section( out, __( 'Keyword ideas' ), table( [ __( 'Keyword' ), __( 'Where it comes from' ), __( 'Intent (AI reading)' ), __( 'Why' ), __( 'Content idea' ) ],
+				r.keywords.map( function ( k ) { return [ k.keyword, k.source === 'autocomplete' ? __( 'Google autocomplete (real query)' ) : __( 'AI idea, not measured' ), k.intent, k.why, k.content_idea ]; } ) ) );
 		}
-		if ( r.trending.length ) {
-			section( out, __( 'Trending now' ), table( [ __( 'Topic' ), __( 'Why now' ), __( 'Source' ) ], r.trending.map( function ( t ) { return [ t.topic, t.why_now, t.source ]; } ) ) );
+		if ( r.news.length ) {
+			section( out, __( 'Recent developments (with source)' ), table( [ __( 'Topic' ), __( 'Why now' ), __( 'Source' ) ], r.news.map( function ( t ) { return [ t.topic, t.why_now, t.source ]; } ) ) );
 		}
 		if ( r.questions.length ) { section( out, __( 'Questions people ask' ), list( r.questions ) ); }
 		if ( r.suggestions.length ) { section( out, __( 'Google autocomplete (real queries)' ), list( r.suggestions ) ); }
@@ -377,9 +424,9 @@
 
 	function renderCompetitors( out, r ) {
 		if ( r.summary ) { out.appendChild( note( r.summary, 'ok' ) ); }
-		section( out, __( 'Measured data' ), table( [ __( 'Page' ), __( 'Title' ), __( 'Words' ), __( 'H2 headings' ), __( 'Schema types' ) ],
+		section( out, __( 'Measured data' ), table( [ __( 'Page' ), __( 'Title' ), __( 'Words in main content' ), __( 'H2 headings' ), __( 'Schema types' ) ],
 			( r.own ? [ r.own ] : [] ).concat( r.competitors ).map( function ( p, i ) {
-				var label = r.own && i === 0 ? __( 'Your page' ) : p.url;
+				var label = r.own && i === 0 ? ( p.measured === 'stored' ? __( 'Your page (stored text; the live page could not be read)' ) : __( 'Your page' ) ) : p.url;
 				if ( p.error ) { return [ label, p.error, '', '', '' ]; }
 				return [ label, p.title, p.word_count, ( p.h2 || [] ).length, ( p.schema_types || [] ).join( ', ' ) ];
 			} ) ) );
@@ -388,7 +435,6 @@
 		if ( r.descriptions.length ) { section( out, __( 'Meta description ideas' ), list( r.descriptions ) ); }
 		if ( r.headings.length ) { section( out, __( 'Headings to add' ), list( r.headings ) ); }
 		if ( r.schema.length ) { section( out, __( 'Schema ideas' ), list( r.schema ) ); }
-		if ( r.word_target ) { out.appendChild( h( 'p', { text: fmt( 'Suggested length: about %d words.', r.word_target ) } ) ); }
 		if ( r.quick_wins.length ) { section( out, __( 'Quick wins' ), list( r.quick_wins ) ); }
 	}
 
@@ -396,7 +442,7 @@
 
 	function logTab() {
 		rootEl.textContent = '';
-		var c = card( __( 'Activity log' ), __( 'The last 60 AI requests. Kept for 90 days.' ) );
+		var c = card( __( 'Activity log' ), __( 'The last 60 AI requests. Kept for 400 days.' ) );
 		rootEl.appendChild( c );
 		api( 'ai/log' ).then( function ( d ) {
 			if ( ! d.items.length ) { c.appendChild( h( 'p', { text: __( 'No requests yet.' ) } ) ); return; }
@@ -472,6 +518,6 @@
 		settingsTab( settingsForm );
 	} else if ( rootEl ) {
 		var tab = cfg.tab || 'dashboard';
-		if ( tab === 'insights' ) { return; } else if ( tab === 'review' ) { reviewTab(); } else if ( tab === 'research' ) { researchTab(); } else if ( tab === 'log' ) { logTab(); } else { dashboard(); }
+		if ( tab === 'insights' || ( cfg.ownTabs || [] ).indexOf( tab ) !== -1 ) { return; } else if ( tab === 'review' ) { reviewTab(); } else if ( tab === 'research' ) { researchTab(); } else if ( tab === 'log' ) { logTab(); } else { dashboard(); }
 	}
 }() );

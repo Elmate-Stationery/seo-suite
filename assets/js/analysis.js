@@ -12,7 +12,17 @@
 	/* Text helpers --------------------------------------------------------- */
 
 	function tokens( str ) {
-		return ( String( str ).toLowerCase().match( /[\p{L}\p{N}]+/gu ) || [] );
+		// Vowel signs stay with their letter (Bengali, Hindi, Arabic); Chinese and Japanese count per character.
+		var out = [];
+		( String( str ).toLowerCase().match( /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])[\p{L}\p{N}][\p{M}\u200c\u200d]*)+/gu ) || [] ).forEach( function ( w ) {
+			// Thai, Lao, Khmer and Burmese are written without spaces.
+			if ( /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test( w ) && global.Intl && global.Intl.Segmenter ) {
+				Array.from( new global.Intl.Segmenter( undefined, { granularity: 'word' } ).segment( w ) ).forEach( function ( s ) { if ( s.isWordLike ) { out.push( s.segment ); } } );
+			} else {
+				out.push( w );
+			}
+		} );
+		return out;
 	}
 
 	function stem( w ) {

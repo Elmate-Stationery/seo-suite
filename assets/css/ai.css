@@ -32,3 +32,11 @@
 .seo-ai-box .seo-ai-s__v{margin:2px 0;word-break:break-word}
 .seo-ai-msg.is-error{color:#d63638}
 .seo-ai-msg.is-ok{color:#007017}
+
+.seo-ai-draft{padding:8px 12px;border-left:3px solid #dcdcde;margin:8px 0}
+.seo-ai-diff{overflow-x:auto;max-height:480px}
+.seo-ai-diff table.diff{width:100%;border-collapse:collapse}
+.seo-ai-diff td{vertical-align:top;padding:4px 8px;word-break:break-word}
+.seo-ai-diff .diff-deletedline{background:#fcf0f1}
+.seo-ai-diff .diff-addedline{background:#edfaef}
+.seo-ai-checks li{margin:6px 0}

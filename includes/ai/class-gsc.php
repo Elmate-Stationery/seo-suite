@@ -78,21 +78,63 @@ final class Gsc {
 	}
 
 	/** @return array|\WP_Error Rows from searchAnalytics.query. */
-	public static function query( array $body ) {
-		if ( ! self::configured() ) {
-			return new \WP_Error( 'seo_suite_gsc_off', __( 'Connect Search Console in the AI Agent settings first.', 'seo-suite' ), array( 'status' => 400 ) );
-		}
+	public static function query( array $body, $use_cache = true ) {
 		$cache = 'ai_gsc_' . md5( (string) Settings::get( 'gsc_site' ) . wp_json_encode( $body ) );
-		$hit   = Expiring_Store::get( $cache );
+		$hit   = $use_cache && self::configured() ? Expiring_Store::get( $cache ) : null;
 		if ( is_array( $hit ) ) {
 			return $hit;
+		}
+		$data = self::post( 'https://www.googleapis.com/webmasters/v3/sites/' . rawurlencode( (string) Settings::get( 'gsc_site' ) ) . '/searchAnalytics/query', $body );
+		if ( is_wp_error( $data ) ) {
+			return $data;
+		}
+		$rows = isset( $data['rows'] ) && is_array( $data['rows'] ) ? $data['rows'] : array();
+		if ( $use_cache ) {
+			Expiring_Store::set( $cache, $rows, 6 * HOUR_IN_SECONDS );
+		}
+		return $rows;
+	}
+
+	/** All rows of a query, page by page. Stops at 200,000 rows. */
+	public static function query_all( array $body, $use_cache = false ) {
+		$out   = array();
+		$limit = 25000;
+		for ( $start = 0; $start < 200000; $start += $limit ) {
+			$rows = self::query( array_merge( $body, array( 'rowLimit' => $limit, 'startRow' => $start ) ), $use_cache );
+			if ( is_wp_error( $rows ) ) {
+				return $rows;
+			}
+			$out = array_merge( $out, $rows );
+			if ( count( $rows ) < $limit ) {
+				break;
+			}
+		}
+		return $out;
+	}
+
+	/** What Google stores about one address. Needs "Full" permission on the property. @return array|\WP_Error */
+	public static function inspect( $url ) {
+		$data = self::post( 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect', array( 'inspectionUrl' => $url, 'siteUrl' => (string) Settings::get( 'gsc_site' ) ) );
+		if ( is_wp_error( $data ) ) {
+			return $data;
+		}
+		if ( ! isset( $data['inspectionResult']['indexStatusResult'] ) || ! is_array( $data['inspectionResult']['indexStatusResult'] ) ) {
+			return new \WP_Error( 'seo_suite_gsc_api', __( 'Google returned no index information for this address.', 'seo-suite' ), array( 'status' => 502 ) );
+		}
+		return $data['inspectionResult']['indexStatusResult'];
+	}
+
+	/** @return array|\WP_Error */
+	private static function post( $url, array $body ) {
+		if ( ! self::configured() ) {
+			return new \WP_Error( 'seo_suite_gsc_off', __( 'Connect Search Console in the AI Agent settings first.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
 		$token = self::token();
 		if ( is_wp_error( $token ) ) {
 			return $token;
 		}
 		$res = wp_remote_post(
-			'https://www.googleapis.com/webmasters/v3/sites/' . rawurlencode( (string) Settings::get( 'gsc_site' ) ) . '/searchAnalytics/query',
+			$url,
 			array(
 				'timeout' => 45,
 				'headers' => array( 'Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json' ),
@@ -106,11 +148,9 @@ final class Gsc {
 		$data = json_decode( (string) wp_remote_retrieve_body( $res ), true );
 		if ( 200 !== $code || ! is_array( $data ) ) {
 			$msg = is_array( $data ) && isset( $data['error']['message'] ) ? (string) $data['error']['message'] : 'HTTP ' . $code;
-			return new \WP_Error( 'seo_suite_gsc_api', substr( wp_strip_all_tags( $msg ), 0, 250 ), array( 'status' => 400 ) );
+			return new \WP_Error( 'seo_suite_gsc_api', substr( wp_strip_all_tags( $msg ), 0, 250 ), array( 'status' => 400, 'http_code' => $code ) );
 		}
-		$rows = isset( $data['rows'] ) && is_array( $data['rows'] ) ? $data['rows'] : array();
-		Expiring_Store::set( $cache, $rows, 6 * HOUR_IN_SECONDS );
-		return $rows;
+		return $data;
 	}
 
 	/** Date range ending 3 days ago (Search Console data lags). */
@@ -126,7 +166,7 @@ final class Gsc {
 	 * @return array<string,array{clicks:float,impressions:float,ctr:float,position:float}>|\WP_Error
 	 */
 	public static function pages( $start, $end ) {
-		$rows = self::query( array( 'startDate' => $start, 'endDate' => $end, 'dimensions' => array( 'page' ), 'rowLimit' => 2000 ) );
+		$rows = self::query_all( array( 'startDate' => $start, 'endDate' => $end, 'dimensions' => array( 'page' ) ), true );
 		if ( is_wp_error( $rows ) ) {
 			return $rows;
 		}
@@ -178,6 +218,7 @@ final class Gsc {
 
 	/** Map a Search Console URL to a post ID (0 if none). */
 	public static function post_id( $url ) {
-		return (int) url_to_postid( $url );
+		list( $type, $id ) = \SEO_Suite\Evidence\Urls::map( $url );
+		return 'post' === $type ? (int) $id : 0;
 	}
 }

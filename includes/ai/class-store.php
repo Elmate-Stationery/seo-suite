@@ -16,6 +16,12 @@ final class Store {
 	/** Proposal states. */
 	const OPEN_STATES = array( 'queued', 'running', 'pending' );
 
+	/** Requests a person made come before background work. */
+	const URGENT = "'manual','mcp','insight'";
+
+	/** A running row older than this (seconds) was left behind by a crashed worker. */
+	const STALE_AFTER = 1800;
+
 	private static function t( $slug ) {
 		return Database::table( $slug );
 	}
@@ -26,14 +32,14 @@ final class Store {
 
 	/* Proposals ---------------------------------------------------------- */
 
-	public static function insert( $object_id, $status, $run_mode, array $payload = array(), $note = '' ) {
+	public static function insert( $object_id, $status, $run_mode, array $payload = array(), $note = '', $type = 'post' ) {
 		global $wpdb;
 		$now = self::now();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->insert(
 			self::t( 'ai_proposals' ),
 			array(
-				'object_type' => 'post',
+				'object_type' => 'term' === $type ? 'term' : 'post',
 				'object_id'   => (int) $object_id,
 				'status'      => $status,
 				'run_mode'    => $run_mode,
@@ -106,30 +112,58 @@ final class Store {
 		return $out;
 	}
 
-	/** Queued rows, plus rows stuck in "running" for more than 15 minutes. */
+	/** Queued rows, plus rows a crashed worker left in "running". */
 	public static function next_queued( $limit ) {
 		global $wpdb;
 		$t   = self::t( 'ai_proposals' );
-		$cut = gmdate( 'Y-m-d H:i:s', time() - 15 * MINUTE_IN_SECONDS );
+		$cut = gmdate( 'Y-m-d H:i:s', time() - self::STALE_AFTER );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE status = 'queued' OR (status = 'running' AND updated_at < %s) ORDER BY id ASC LIMIT %d", $cut, (int) $limit ), ARRAY_A );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE status = 'queued' OR (status = 'running' AND updated_at < %s) ORDER BY (run_mode IN (" . self::URGENT . ")) DESC, id ASC LIMIT %d", $cut, (int) $limit ), ARRAY_A );
 		return array_map( array( __CLASS__, 'decode' ), (array) $rows );
 	}
 
-	public static function open_id( $object_id ) {
+	/**
+	 * Take a queued row for this process. The database decides in one statement,
+	 * so two workers can never generate (and pay for) the same page.
+	 */
+	public static function claim( $id ) {
+		global $wpdb;
+		$t   = self::t( 'ai_proposals' );
+		$cut = gmdate( 'Y-m-d H:i:s', time() - self::STALE_AFTER );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return 1 === (int) $wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET status = 'running', updated_at = %s WHERE id = %d AND (status = 'queued' OR (status = 'running' AND updated_at < %s))", self::now(), (int) $id, $cut ) );
+	}
+
+	public static function open_id( $object_id, $type = 'post' ) {
 		global $wpdb;
 		$t = self::t( 'ai_proposals' );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND status IN ('queued','running','pending') LIMIT 1", (int) $object_id ) );
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM `{$t}` WHERE object_type = %s AND object_id = %d AND status IN ('queued','running','pending') LIMIT 1", $type, (int) $object_id ) );
+	}
+
+	/** All open rows of a page, oldest first. */
+	public static function open_rows( $object_id, $type = 'post' ) {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE object_type = %s AND object_id = %d AND status IN ('queued','running','pending') ORDER BY id ASC", $type, (int) $object_id ), ARRAY_A );
+		return array_map( array( __CLASS__, 'decode' ), (array) $rows );
+	}
+
+	/** The newest finished row of a page that is still inside its waiting time, or null. */
+	public static function cooling_row( $object_id, $days = 30 ) {
+		global $wpdb;
+		$t   = self::t( 'ai_proposals' );
+		$cut = static function ( $d ) {
+			return gmdate( 'Y-m-d H:i:s', time() - (int) $d * DAY_IN_SECONDS );
+		};
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return self::decode( $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND ( ( status IN ('applied','rejected','skipped','outdated','replaced') AND updated_at >= %s ) OR ( status = 'failed' AND updated_at >= %s ) OR ( status = 'reverted' AND updated_at >= %s ) ) ORDER BY id DESC LIMIT 1", (int) $object_id, $cut( $days ), $cut( 7 ), $cut( 90 ) ), ARRAY_A ) );
 	}
 
 	/** True when the page was handled recently (so scans do not keep re-queuing it). */
 	public static function recent_exists( $object_id, $days = 30 ) {
-		global $wpdb;
-		$t   = self::t( 'ai_proposals' );
-		$cut = gmdate( 'Y-m-d H:i:s', time() - (int) $days * DAY_IN_SECONDS );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND status IN ('queued','running','pending','applied','rejected','skipped') AND created_at >= %s LIMIT 1", (int) $object_id, $cut ) );
+		return self::open_id( $object_id ) || null !== self::cooling_row( $object_id, $days );
 	}
 
 	/* Log ---------------------------------------------------------------- */
@@ -148,17 +182,39 @@ final class Store {
 				'tokens_out' => (int) $tokens_out,
 				'ok'         => $ok ? 1 : 0,
 				'error'      => substr( (string) $error, 0, 500 ),
+				'cost'       => Budget::cost( $model, $tokens_in, $tokens_out ),
+				'mode'       => substr( (string) Budget::$mode, 0, 16 ),
 				'created_at' => self::now(),
 			)
 		);
 	}
 
-	/** Requests made since 00:00 UTC (the test button is free). */
-	public static function usage_today() {
+	/** Requests made since 00:00 UTC (the test button is free), all or of one kind of work. */
+	public static function usage_today( $mode = '' ) {
 		global $wpdb;
 		$t = self::t( 'ai_log' );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( '' !== $mode ) {
+			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE kind <> 'test' AND created_at >= %s AND mode = %s", gmdate( 'Y-m-d 00:00:00' ), $mode ) );
+		}
 		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE kind <> 'test' AND created_at >= %s", gmdate( 'Y-m-d 00:00:00' ) ) );
+		// phpcs:enable
+	}
+
+	/** Background inspections of one page that really used the AI in the last week. */
+	public static function auto_runs( $object_id, $days = 7 ) {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND run_mode IN ('scan','publish') AND tokens_in > 0 AND created_at >= %s", (int) $object_id, gmdate( 'Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS ) ) );
+	}
+
+	/** Pages that failed for a reason of their own get another try after an hour and after a day. */
+	public static function retry_due() {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET status = 'queued', next_at = NULL, updated_at = %s WHERE status = 'failed' AND next_at IS NOT NULL AND next_at <= %s", self::now(), self::now() ) );
 	}
 
 	public static function tokens_today() {
@@ -182,9 +238,10 @@ final class Store {
 		$log  = self::t( 'ai_log' );
 		$prop = self::t( 'ai_proposals' );
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$log}` WHERE created_at < %s", gmdate( 'Y-m-d H:i:s', time() - 90 * DAY_IN_SECONDS ) ) );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('rejected','skipped','failed') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 60 * DAY_IN_SECONDS ) ) );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('applied','reverted') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 365 * DAY_IN_SECONDS ) ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$log}` WHERE created_at < %s", gmdate( 'Y-m-d H:i:s', time() - 400 * DAY_IN_SECONDS ) ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('rejected','skipped','failed','outdated','replaced','preview') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 180 * DAY_IN_SECONDS ) ) );
+		$wpdb->query( $wpdb->prepare( "UPDATE `{$prop}` SET status = 'outdated', note = %s, updated_at = %s WHERE status = 'pending' AND run_mode IN ('scan','publish') AND updated_at < %s", __( 'Waited more than 60 days.', 'seo-suite' ), self::now(), gmdate( 'Y-m-d H:i:s', time() - 60 * DAY_IN_SECONDS ) ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('applied','reverted') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 730 * DAY_IN_SECONDS ) ) );
 		// phpcs:enable
 	}
 }

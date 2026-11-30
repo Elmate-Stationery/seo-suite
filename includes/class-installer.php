@@ -64,6 +64,22 @@ final class Installer {
 			update_option( 'seo_suite_llms_default_applied', 1, false );
 		}
 
+		// 0.8.2: page text is never applied without approval, so "Auto-apply everything" became "Auto-apply SEO fields".
+		$ai = get_option( 'seo_suite_ai' );
+		if ( is_array( $ai ) && isset( $ai['mode'] ) && 'auto_all' === $ai['mode'] ) {
+			$ai['mode'] = 'auto_meta';
+			update_option( 'seo_suite_ai', $ai, false );
+		}
+		// 0.8.2: drafts and trashed pages no longer count as incoming links.
+		if ( $previous && version_compare( (string) $previous, '0.8.2', '<' ) ) {
+			Indexables\Link_Tracker::refresh_all();
+		}
+
+		// 0.11.0: links keep their text, place and state, and categories count as sources. Read them again in the background.
+		if ( $previous && version_compare( (string) $previous, '0.11.0', '<' ) ) {
+			Indexables\Link_Check::restart();
+		}
+
 		update_option( 'seo_suite_version', SEO_SUITE_VERSION, false );
 		update_option( 'seo_suite_flush_rewrite', 1, false );
 		if ( false === get_option( 'seo_suite_first_activated_on', false ) ) {

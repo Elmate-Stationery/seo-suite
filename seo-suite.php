@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       SEO Suite
- * Description:       All-in-one SEO toolkit: titles & meta, social, schema, sitemaps, redirects, content analysis and an AI SEO Agent (Claude / ChatGPT).
- * Version:           0.8.0
+ * Description:       All-in-one SEO toolkit: titles & meta, social, schema, sitemaps, redirects, content analysis and an AI SEO Agent.
+ * Version:           0.12.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            SEO Suite
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SEO_SUITE_VERSION', '0.8.0' );
+define( 'SEO_SUITE_VERSION', '0.12.0' );
 define( 'SEO_SUITE_FILE', __FILE__ );
 define( 'SEO_SUITE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SEO_SUITE_URL', plugin_dir_url( __FILE__ ) );

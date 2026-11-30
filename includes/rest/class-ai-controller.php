@@ -15,7 +15,9 @@ use SEO_Suite\AI\Research;
 use SEO_Suite\AI\Secrets;
 use SEO_Suite\AI\Settings;
 use SEO_Suite\AI\Store;
+use SEO_Suite\AI\Term_Agent;
 use SEO_Suite\Capabilities;
+use SEO_Suite\Evidence\Urls;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -31,6 +33,11 @@ final class AI_Controller {
 		return current_user_can( Capabilities::MANAGE );
 	}
 
+	/** Reviewers decide about suggestions, page by page (edit rights are checked again for each page). */
+	public function can_review() {
+		return current_user_can( Capabilities::MANAGE ) || current_user_can( Capabilities::REVIEW );
+	}
+
 	public function can_use( \WP_REST_Request $r ) {
 		$id = (int) $r->get_param( 'post_id' );
 		return current_user_can( Capabilities::BULK ) && ( ! $id || current_user_can( 'edit_post', $id ) );
@@ -39,6 +46,7 @@ final class AI_Controller {
 	public function routes() {
 		$m = array( $this, 'can_manage' );
 		$u = array( $this, 'can_use' );
+		$v = array( $this, 'can_review' );
 		$r = static function ( $path, $methods, $cb, $perm ) {
 			register_rest_route( self::NS, $path, array( 'methods' => $methods, 'callback' => $cb, 'permission_callback' => $perm ) );
 		};
@@ -47,11 +55,13 @@ final class AI_Controller {
 		$r( '/ai/settings', 'POST', array( $this, 'save_settings' ), $m );
 		$r( '/ai/test', 'POST', array( $this, 'test' ), $m );
 		$r( '/ai/scan', 'POST', array( $this, 'scan' ), $m );
+		$r( '/ai/estimate', 'GET', array( $this, 'estimate' ), $m );
 		$r( '/ai/queue/run', 'POST', array( $this, 'run' ), $m );
-		$r( '/ai/proposals', 'GET', array( $this, 'proposals' ), $m );
-		$r( '/ai/proposals/(?P<id>\d+)/apply', 'POST', array( $this, 'apply' ), $m );
-		$r( '/ai/proposals/(?P<id>\d+)/reject', 'POST', array( $this, 'reject' ), $m );
-		$r( '/ai/proposals/(?P<id>\d+)/revert', 'POST', array( $this, 'revert' ), $m );
+		$r( '/ai/queue/resume', 'POST', array( $this, 'resume' ), $m );
+		$r( '/ai/proposals', 'GET', array( $this, 'proposals' ), $v );
+		$r( '/ai/proposals/(?P<id>\d+)/apply', 'POST', array( $this, 'apply' ), $v );
+		$r( '/ai/proposals/(?P<id>\d+)/reject', 'POST', array( $this, 'reject' ), $v );
+		$r( '/ai/proposals/(?P<id>\d+)/revert', 'POST', array( $this, 'revert' ), $v );
 		$r( '/ai/proposals/(?P<id>\d+)/requeue', 'POST', array( $this, 'requeue' ), $m );
 		$r( '/ai/apply-safe', 'POST', array( $this, 'apply_safe' ), $m );
 		$r( '/ai/log', 'GET', array( $this, 'log' ), $m );
@@ -94,6 +104,8 @@ final class AI_Controller {
 				'usage'      => Store::usage_today(),
 				'limit'      => (int) Settings::get( 'daily_limit' ),
 				'tokens'     => array( 'in' => $tin, 'out' => $tout ),
+				'month'      => \SEO_Suite\AI\Budget::month(),
+				'pause'      => Queue::paused(),
 				'next_run'   => $next ? (int) $next : 0,
 				'scan_done'  => (int) get_option( 'seo_suite_ai_scan_done', 0 ),
 				'types'      => Settings::post_types(),
@@ -124,10 +136,18 @@ final class AI_Controller {
 							if ( ! is_array( $j ) || empty( $j['client_email'] ) || empty( $j['private_key'] ) ) {
 								return new \WP_Error( 'seo_suite_ai_badkey', __( 'Paste the full service account JSON file (it must contain client_email and private_key).', 'seo-suite' ), array( 'status' => 400 ) );
 							}
+						} elseif ( 'dataforseo' === $p ) {
+							if ( ! preg_match( '/^\S+:\S{6,}$/', $key ) ) {
+								return new \WP_Error( 'seo_suite_ai_badkey', __( 'Enter the API login and API password of the keyword service with a colon between them.', 'seo-suite' ), array( 'status' => 400 ) );
+							}
 						} elseif ( strlen( $key ) < 20 || preg_match( '/\s/', $key ) ) {
 							return new \WP_Error( 'seo_suite_ai_badkey', __( 'That does not look like a valid API key.', 'seo-suite' ), array( 'status' => 400 ) );
 						}
-						Secrets::set( $p, $key );
+						$stored = Secrets::set( $p, $key );
+						if ( is_wp_error( $stored ) ) {
+							return $stored;
+						}
+						\SEO_Suite\Evidence\Audit::log( 'key_saved', $p );
 					}
 				}
 			}
@@ -135,12 +155,14 @@ final class AI_Controller {
 				foreach ( $body['keys']['clear'] as $p ) {
 					if ( in_array( $p, Secrets::SLOTS, true ) ) {
 						Secrets::set( $p, '' );
+						\SEO_Suite\Evidence\Audit::log( 'key_removed', $p );
 					}
 				}
 			}
 		}
 		unset( $body['keys'] );
 		$saved = Settings::update( $body );
+		Queue::resume(); // The new settings may have fixed the problem.
 		return rest_ensure_response( array( 'saved' => true, 'settings' => $saved, 'keys' => $this->key_status() ) );
 	}
 
@@ -149,10 +171,16 @@ final class AI_Controller {
 		if ( is_wp_error( $res ) ) {
 			return $res;
 		}
+		Queue::resume();
 		return rest_ensure_response( array( 'ok' => true, 'provider' => $res['provider'], 'model' => $res['model'] ) );
 	}
 
 	/* Scan, run ------------------------------------------------------------- */
+
+	/** What a full scan would probably cost, from what past pages really used. */
+	public function estimate() {
+		return rest_ensure_response( array_merge( \SEO_Suite\AI\Budget::estimate( Queue::scan_size() ), array( 'month' => \SEO_Suite\AI\Budget::month() ) ) );
+	}
 
 	public function scan( \WP_REST_Request $r ) {
 		$b = (array) $r->get_json_params();
@@ -164,9 +192,14 @@ final class AI_Controller {
 			return new \WP_Error( 'seo_suite_ai_nokey', __( 'No API key saved for the selected AI provider.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
 		if ( function_exists( 'set_time_limit' ) ) {
-			@set_time_limit( 120 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			@set_time_limit( 600 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		}
 		return rest_ensure_response( Queue::process( 1 ) );
+	}
+
+	public function resume() {
+		Queue::resume();
+		return rest_ensure_response( array( 'resumed' => true ) );
 	}
 
 	public function enqueue( \WP_REST_Request $r ) {
@@ -178,26 +211,34 @@ final class AI_Controller {
 				$queued++;
 			}
 		}
+		foreach ( array_slice( array_map( 'absint', (array) ( isset( $b['terms'] ) ? $b['terms'] : array() ) ), 0, 200 ) as $id ) {
+			if ( $id && Urls::can_edit( 'term', $id ) && Term_Agent::enqueue( $id ) ) {
+				$queued++;
+			}
+		}
 		return rest_ensure_response( array( 'queued' => $queued ) );
 	}
 
 	/* Proposals --------------------------------------------------------------- */
 
 	private function present( array $row ) {
-		$post  = get_post( $row['object_id'] );
+		$what  = Urls::describe( 'term' === $row['object_type'] ? 'term' : 'post', $row['object_id'] );
 		$items = isset( $row['payload']['items'] ) ? $row['payload']['items'] : array();
 		return array(
 			'id'         => $row['id'],
 			'post_id'    => $row['object_id'],
-			'title'      => $post ? wp_strip_all_tags( get_the_title( $post ) ) : __( '(deleted)', 'seo-suite' ),
-			'type'       => $post ? $post->post_type : '',
-			'edit'       => $post && current_user_can( 'edit_post', $post->ID ) ? get_edit_post_link( $post->ID, 'raw' ) : '',
-			'url'        => $post ? get_permalink( $post ) : '',
+			'object'     => 'term' === $row['object_type'] ? 'term' : 'post',
+			'title'      => $what['title'],
+			'type'       => $what['kind'],
+			'edit'       => $what['edit'],
+			'url'        => $what['url'],
 			'status'     => $row['status'],
 			'run_mode'   => $row['run_mode'],
 			'note'       => $row['note'],
 			'rationale'  => isset( $row['payload']['rationale'] ) ? $row['payload']['rationale'] : '',
 			'items'      => $items,
+			'checks'     => isset( $row['payload']['checks'] ) ? $row['payload']['checks'] : array(),
+			'meta'       => isset( $row['payload']['meta'] ) ? $row['payload']['meta'] : null,
 			'model'      => $row['model'],
 			'created_at' => $row['created_at'],
 			'tokens'     => $row['tokens_in'] + $row['tokens_out'],
@@ -210,7 +251,7 @@ final class AI_Controller {
 			'pending' => array( 'pending' ),
 			'applied' => array( 'applied', 'reverted' ),
 			'queued'  => array( 'queued', 'running' ),
-			'failed'  => array( 'failed', 'skipped', 'rejected' ),
+			'failed'  => array( 'failed', 'skipped', 'rejected', 'outdated', 'replaced' ),
 			'all'     => array(),
 		);
 		$statuses = isset( $statuses[ $filter ] ) ? $statuses[ $filter ] : $statuses['pending'];
@@ -243,7 +284,7 @@ final class AI_Controller {
 				}
 			}
 		}
-		return $this->reply( Applier::apply( (int) $r['id'], $keys, $edits, ! empty( $b['force'] ) ), (int) $r['id'] );
+		return $this->reply( Applier::apply( (int) $r['id'], $keys, $edits, ! empty( $b['force'] ), false, isset( $b['reason'] ) && is_string( $b['reason'] ) ? sanitize_text_field( $b['reason'] ) : '' ), (int) $r['id'] );
 	}
 
 	public function reject( \WP_REST_Request $r ) {
@@ -259,11 +300,20 @@ final class AI_Controller {
 
 	public function requeue( \WP_REST_Request $r ) {
 		$row = Store::get( (int) $r['id'] );
-		if ( ! $row || ! in_array( $row['status'], array( 'failed', 'skipped', 'rejected' ), true ) ) {
+		if ( ! $row || ! in_array( $row['status'], array( 'failed', 'skipped', 'rejected', 'outdated', 'replaced' ), true ) ) {
 			return new \WP_Error( 'seo_suite_ai_missing', __( 'Proposal not found.', 'seo-suite' ), array( 'status' => 404 ) );
 		}
-		Store::update( $row['id'], array( 'status' => 'queued', 'run_mode' => 'manual', 'note' => '' ) );
-		return rest_ensure_response( array( 'queued' => true ) );
+		$term = 'term' === $row['object_type'];
+		if ( ! Urls::can_edit( $term ? 'term' : 'post', $row['object_id'] ) ) {
+			return new \WP_Error( 'seo_suite_forbidden', __( 'You cannot edit this content.', 'seo-suite' ), array( 'status' => 403 ) );
+		}
+		// A new row keeps the history of the old one.
+		$keep = array_intersect_key( $row['payload'], array( 'fields' => 1, 'keyword' => 1 ) );
+		$id   = $term ? Term_Agent::enqueue( $row['object_id'], $keep ) : Queue::enqueue( $row['object_id'], 'manual', $keep );
+		if ( ! $id ) {
+			return new \WP_Error( 'seo_suite_ai_notallowed', __( 'The AI agent is not enabled for this content type.', 'seo-suite' ), array( 'status' => 400 ) );
+		}
+		return rest_ensure_response( array( 'queued' => true, 'id' => $id ) );
 	}
 
 	/** Apply every pending SEO-field item (not page text) for the whole queue. */
@@ -273,11 +323,11 @@ final class AI_Controller {
 		foreach ( $rows as $row ) {
 			$keys = array();
 			foreach ( (array) ( isset( $row['payload']['items'] ) ? $row['payload']['items'] : array() ) as $i ) {
-				if ( 'pending' === $i['status'] && ! Applier::is_content_key( $i['key'] ) ) {
+				if ( 'pending' === $i['status'] && empty( $i['claims'] ) && ! Applier::is_content_key( $i['key'] ) ) {
 					$keys[] = $i['key'];
 				}
 			}
-			if ( $keys && current_user_can( 'edit_post', $row['object_id'] ) ) {
+			if ( $keys && Urls::can_edit( 'term' === $row['object_type'] ? 'term' : 'post', $row['object_id'] ) ) {
 				$res = Applier::apply( $row['id'], $keys );
 				if ( ! is_wp_error( $res ) ) {
 					$applied += $res['applied'];
@@ -304,7 +354,7 @@ final class AI_Controller {
 			return new \WP_Error( 'seo_suite_ai_notallowed', __( 'The AI agent is not enabled for this content type.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
 		if ( function_exists( 'set_time_limit' ) ) {
-			@set_time_limit( 120 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			@set_time_limit( 600 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		}
 		$res = Optimizer::generate(
 			$post_id,
@@ -319,6 +369,10 @@ final class AI_Controller {
 		if ( is_wp_error( $res ) ) {
 			return $res;
 		}
+		Store::update(
+			Store::insert( $post_id, 'preview', 'manual', array( 'items' => $res['changes'], 'rationale' => $res['rationale'], 'meta' => Queue::record( $res, array(), 'editor' ) ) ),
+			array( 'provider' => $res['provider'], 'model' => $res['model'], 'tokens_in' => $res['tokens_in'], 'tokens_out' => $res['tokens_out'] )
+		);
 		return rest_ensure_response(
 			array(
 				'items'     => $res['changes'],

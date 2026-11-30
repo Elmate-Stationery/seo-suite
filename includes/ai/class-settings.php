@@ -58,6 +58,23 @@ final class Settings {
 			'use_autocomplete' => true,
 			'max_content_chars' => 6000,
 			'skip_noindex'     => true,
+			'inspect_limit'    => 200,
+			'alert_email'      => '',
+			'alert_digest'     => 'weekly',
+			'monthly_budget'   => '',
+			'ai_prices'        => '',
+			'check_external'   => false,
+			'analyse_per_day'  => 0,
+			'report_weekly'    => true,
+			'report_monthly'   => true,
+			'report_ai'        => false,
+			'kd_location'      => '',
+			'kd_language'      => '',
+			'words_post'       => 300,
+			'words_page'       => 150,
+			'words_product'    => 80,
+			'words_term'       => 50,
+			'content_per_day'  => 5,
 		);
 	}
 
@@ -105,11 +122,14 @@ final class Settings {
 			self::f( 'models', 'openrouter_model', 'text', __( 'Model', 'seo-suite' ), $providers['openrouter']['hint'] ),
 
 			self::f( 'automation', 'enabled', 'toggle', __( 'Run the agent automatically in the background', 'seo-suite' ), __( 'Uses WP-Cron to work through the queue every few minutes. Off = only manual runs.', 'seo-suite' ) ),
-			self::f( 'automation', 'mode', 'select', __( 'What happens with the AI results', 'seo-suite' ), __( 'Review: you approve everything. Auto (SEO fields): titles, descriptions, keyphrases and image alt text are applied by themselves; page text still needs approval. Auto (everything): also applies page title, excerpt and product description changes. You can always revert.', 'seo-suite' ), array( 'options' => array( 'review' => __( 'Review first (recommended)', 'seo-suite' ), 'auto_meta' => __( 'Auto-apply SEO fields, review page text', 'seo-suite' ), 'auto_all' => __( 'Auto-apply everything', 'seo-suite' ) ) ) ),
+			self::f( 'automation', 'mode', 'select', __( 'What happens with the AI results', 'seo-suite' ), __( 'Review: you approve everything. Auto: SEO titles, descriptions, keyphrases and image alt text are applied by themselves when the field is empty or was written by the agent. Text written by a person, page titles, excerpts, product descriptions and FAQs always wait for your approval. You can always revert.', 'seo-suite' ), array( 'options' => array( 'review' => __( 'Review first (recommended)', 'seo-suite' ), 'auto_meta' => __( 'Auto-apply SEO fields, review everything else', 'seo-suite' ) ) ) ),
 			self::f( 'automation', 'auto_on_publish', 'toggle', __( 'Queue new content when it is published', 'seo-suite' ) ),
 			self::f( 'automation', 'auto_scan', 'toggle', __( 'Scan the whole site regularly for weak SEO', 'seo-suite' ), __( 'Finds existing content that needs work and adds it to the queue (a full pass at most once a week).', 'seo-suite' ) ),
 			self::f( 'automation', 'batch_size', 'number', __( 'Pages per background run', 'seo-suite' ), '', array( 'min' => 1, 'max' => 10 ) ),
-			self::f( 'automation', 'daily_limit', 'number', __( 'Daily AI request limit', 'seo-suite' ), __( 'Hard stop to control cost. 0 = no limit. Each page uses one request.', 'seo-suite' ), array( 'min' => 0, 'max' => 5000 ) ),
+			self::f( 'automation', 'daily_limit', 'number', __( 'Daily AI request limit', 'seo-suite' ), __( 'Hard stop to control cost. 0 = no limit. Each page uses one request, or two or three when an answer has to be repeated.', 'seo-suite' ), array( 'min' => 0, 'max' => 5000 ) ),
+
+			self::f( 'automation', 'monthly_budget', 'text', __( 'Monthly AI budget in US dollars', 'seo-suite' ), __( 'The agent stops when this month\'s calculated cost reaches it. Empty = no budget. Web search fees of the provider are not included.', 'seo-suite' ) ),
+			self::f( 'automation', 'ai_prices', 'textarea', __( 'Model prices', 'seo-suite' ), __( 'Only needed for models the plugin does not know. One per line: model input output, in dollars per million tokens, for example: gpt-5-mini 0.25/2', 'seo-suite' ) ),
 
 			self::f( 'scope', 'overwrite', 'select', __( 'Existing SEO text', 'seo-suite' ), '', array( 'options' => array( 'empty_only' => __( 'Only fill empty fields', 'seo-suite' ), 'improve' => __( 'Fill empty fields and fix ones that are too short / too long', 'seo-suite' ), 'always' => __( 'Rewrite everything', 'seo-suite' ) ) ) ),
 			self::f( 'scope', 'f_seo_title', 'toggle', __( 'SEO title', 'seo-suite' ) ),
@@ -134,7 +154,23 @@ final class Settings {
 			self::f( 'advanced', 'use_autocomplete', 'toggle', __( 'Use Google autocomplete suggestions in keyword research', 'seo-suite' ), __( 'Calls Google\'s public suggestion endpoint from your server.', 'seo-suite' ) ),
 			self::f( 'advanced', 'max_content_chars', 'number', __( 'Maximum page text sent to the AI (characters)', 'seo-suite' ), '', array( 'min' => 1000, 'max' => 20000 ) ),
 
-			self::f( 'insights', 'gsc_site', 'text', __( 'Search Console property', 'seo-suite' ), __( 'Exactly as shown in Search Console, for example sc-domain:example.com or https://www.example.com/. Add the service account e-mail below as a user (Restricted) on that property.', 'seo-suite' ) ),
+			self::f( 'content', 'words_post', 'number', __( 'A post is short below this number of words', 'seo-suite' ), __( 'Only used to sort the list. Length alone does not make a page good.', 'seo-suite' ), array( 'min' => 20, 'max' => 3000 ) ),
+			self::f( 'content', 'words_page', 'number', __( 'A page is short below', 'seo-suite' ), '', array( 'min' => 20, 'max' => 3000 ) ),
+			self::f( 'content', 'words_product', 'number', __( 'A product description is short below', 'seo-suite' ), '', array( 'min' => 20, 'max' => 3000 ) ),
+			self::f( 'content', 'words_term', 'number', __( 'A category description is short below', 'seo-suite' ), '', array( 'min' => 10, 'max' => 3000 ) ),
+			self::f( 'content', 'content_per_day', 'number', __( 'Pages that may receive new text per day', 'seo-suite' ), __( 'Publishing many AI-assisted texts at once can hurt a site. 0 = no limit.', 'seo-suite' ), array( 'min' => 0, 'max' => 100 ) ),
+
+			self::f( 'insights', 'gsc_site', 'text', __( 'Search Console property', 'seo-suite' ), __( 'Exactly as shown in Search Console, for example sc-domain:example.com or https://www.example.com/. Add the service account e-mail below as a user with "Full" permission on that property (Restricted is enough for search figures, but not for index checks).', 'seo-suite' ) ),
+			self::f( 'insights', 'inspect_limit', 'number', __( 'Index checks per day', 'seo-suite' ), __( 'Asks Google what it stores about your pages. Google allows 2,000 a day per property. 0 = off.', 'seo-suite' ), array( 'min' => 0, 'max' => 1000 ) ),
+			self::f( 'content', 'check_external', 'toggle', __( 'Check links to other websites', 'seo-suite' ), __( 'Asks a few linked websites per hour whether the page still exists. Off = only your own links are checked.', 'seo-suite' ) ),
+			self::f( 'insights', 'alert_email', 'text', __( 'E-mail address for alerts', 'seo-suite' ), __( 'Leave empty for no e-mails. Separate several addresses with commas.', 'seo-suite' ) ),
+			self::f( 'insights', 'alert_digest', 'select', __( 'Alert summary', 'seo-suite' ), '', array( 'options' => array( 'off' => __( 'Only urgent alerts', 'seo-suite' ), 'daily' => __( 'Daily', 'seo-suite' ), 'weekly' => __( 'Weekly', 'seo-suite' ) ) ) ),
+			self::f( 'insights', 'report_weekly', 'toggle', __( 'Weekly results report', 'seo-suite' ), __( 'Made from stored figures, without AI. Also sent by e-mail when an address is entered above.', 'seo-suite' ) ),
+			self::f( 'insights', 'report_monthly', 'toggle', __( 'Monthly strategy report', 'seo-suite' ) ),
+			self::f( 'insights', 'report_ai', 'toggle', __( 'Let the AI write a summary of the monthly report', 'seo-suite' ), __( 'One request a month. It may only use the figures of the report.', 'seo-suite' ) ),
+			self::f( 'insights', 'analyse_per_day', 'number', __( 'Competitor changes explained by AI per day', 'seo-suite' ), __( 'Only changes rated high or critical, each once, and only the changed text is sent. 0 = only when you press the button.', 'seo-suite' ), array( 'min' => 0, 'max' => 50 ) ),
+			self::f( 'insights', 'kd_location', 'text', __( 'Keyword service: location code', 'seo-suite' ), __( 'For DataForSEO, for example 2840 (United States) or 2050 (Bangladesh).', 'seo-suite' ) ),
+			self::f( 'insights', 'kd_language', 'text', __( 'Keyword service: language code', 'seo-suite' ), __( 'For example en or bn.', 'seo-suite' ) ),
 			self::f( 'insights', 'enable_mcp', 'toggle', __( 'Enable the agent (MCP) endpoint', 'seo-suite' ), __( 'Lets an external AI agent read SEO data and propose changes. Proposals always wait in your review queue. Requires a user with SEO Suite manager rights and a WordPress Application Password.', 'seo-suite' ) ),
 		);
 	}
@@ -150,10 +186,11 @@ final class Settings {
 
 	public static function groups() {
 		return array(
-			'connection' => array( __( 'Connection', 'seo-suite' ), __( 'Choose Claude or ChatGPT. Keys are stored encrypted and are never included in settings exports.', 'seo-suite' ) ),
+			'connection' => array( __( 'Connection', 'seo-suite' ), __( 'Choose an AI provider. Keys are stored encrypted and are never included in settings exports.', 'seo-suite' ) ),
 			'automation' => array( __( 'Automation', 'seo-suite' ), '' ),
 			'scope'      => array( __( 'What the agent may change', 'seo-suite' ), '' ),
 			'voice'      => array( __( 'Brand and language', 'seo-suite' ), '' ),
+			'content'    => array( __( 'Content', 'seo-suite' ), __( 'Finding pages with little or no text, and writing drafts for them.', 'seo-suite' ) ),
 			'advanced'   => array( __( 'Advanced', 'seo-suite' ), '' ),
 			'insights'   => array( __( 'Search Console and external agents', 'seo-suite' ), __( 'Optional. Unlocks opportunity finder, content decay, cannibalization and title tests (Search Console) and the MCP endpoint for external agents.', 'seo-suite' ) ),
 		);
@@ -186,6 +223,13 @@ final class Settings {
 		return Secrets::has( (string) self::get( 'provider' ) );
 	}
 
+	/** Whether the selected provider has a capability (web, vision). */
+	public static function supports( $cap ) {
+		$all = self::providers();
+		$id  = (string) self::get( 'provider' );
+		return ! empty( $all[ $id ][ $cap ] );
+	}
+
 	/** Post types the agent may touch (intersection with public post types). */
 	public static function post_types() {
 		return array_values( array_intersect( (array) self::get( 'post_types', array() ), Options::post_types() ) );
@@ -204,6 +248,9 @@ final class Settings {
 				$value = preg_replace( '/[^A-Za-z0-9._:\/-]/', '', (string) $value );
 				$value = '' === $value ? $defaults[ $key ] : $value;
 			}
+			if ( 'monthly_budget' === $key ) {
+				$value = is_numeric( $value ) && (float) $value > 0 ? (string) round( (float) $value, 2 ) : '';
+			}
 			$current[ $key ] = $value;
 		}
 		if ( ! isset( self::providers()[ $current['provider'] ] ) ) {
@@ -220,9 +267,10 @@ final class Settings {
 			}
 			$current['post_types'] = array_values( array_intersect( array_unique( $types ), Options::post_types() ) );
 		}
+		$before = self::all();
 		update_option( self::KEY, $current, false );
 		self::$cache = null;
-		do_action( 'seo_suite_ai_settings_updated', $current );
+		do_action( 'seo_suite_ai_settings_updated', $current, $before );
 		return self::all();
 	}
 }

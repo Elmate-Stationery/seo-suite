@@ -14,7 +14,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class Prominent_Words {
 
-	const VERSION = 1;
+	const VERSION = 2;
 
 	private static function stopwords() {
 		static $w = null;
@@ -59,7 +59,7 @@ final class Prominent_Words {
 			if ( '' === $part[0] ) {
 				continue;
 			}
-			preg_match_all( '/\p{L}{3,}/u', mb_strtolower( $part[0] ), $m );
+			preg_match_all( '/\p{L}[\p{L}\p{M}]{2,}/u', mb_strtolower( $part[0] ), $m );
 			foreach ( $m[0] as $word ) {
 				if ( isset( $stop[ $word ] ) ) {
 					continue;

@@ -12,9 +12,9 @@ defined( 'ABSPATH' ) || exit;
 final class Database {
 
 	/** Bump when the schema changes. */
-	const VERSION = '2';
+	const VERSION = '8';
 
-	/** Table slugs. Final name is {$wpdb->prefix}seo_{slug}. */
+	/** Base tables; the rest come from Database_Tables. Final name is {$wpdb->prefix}seo_{slug}. */
 	const TABLES = array(
 		'indexables',
 		'indexable_hierarchy',
@@ -26,6 +26,7 @@ final class Database {
 		'expiring_store',
 		'ai_proposals',
 		'ai_log',
+		'indexnow',
 	);
 
 	public static function table( $slug ) {
@@ -35,7 +36,7 @@ final class Database {
 
 	public static function tables() {
 		$out = array();
-		foreach ( self::TABLES as $slug ) {
+		foreach ( array_unique( array_merge( self::TABLES, array_keys( Database_Tables::all() ) ) ) as $slug ) {
 			$out[ $slug ] = self::table( $slug );
 		}
 		return $out;
@@ -137,9 +138,17 @@ final class Database {
 		$sql[] = "CREATE TABLE {$t['links']} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   url varchar(255) NOT NULL,
+  source_type varchar(5) NOT NULL DEFAULT 'post',
   post_id bigint(20) unsigned NOT NULL,
   target_post_id bigint(20) unsigned NOT NULL,
+  target_term_id bigint(20) unsigned NOT NULL DEFAULT 0,
   type varchar(8) NOT NULL,
+  anchor varchar(255) NOT NULL DEFAULT '',
+  place varchar(10) NOT NULL DEFAULT '',
+  nofollow tinyint(1) NOT NULL DEFAULT 0,
+  state varchar(12) NOT NULL DEFAULT '',
+  state_to varchar(255) NOT NULL DEFAULT '',
+  checked_at datetime DEFAULT NULL,
   indexable_id int(11) unsigned DEFAULT NULL,
   target_indexable_id int(11) unsigned DEFAULT NULL,
   height int(11) unsigned DEFAULT NULL,
@@ -149,6 +158,11 @@ final class Database {
   region varchar(32) DEFAULT NULL,
   PRIMARY KEY  (id),
   KEY link_direction (post_id,type),
+  KEY target_post (target_post_id),
+  KEY target_term (target_term_id),
+  KEY url (url(100)),
+  KEY state (state),
+  KEY checked_at (checked_at),
   KEY indexable_link_direction (indexable_id,type)
 ) $c;";
 
@@ -215,6 +229,7 @@ final class Database {
   created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   applied_at datetime DEFAULT NULL,
+  next_at datetime DEFAULT NULL,
   PRIMARY KEY  (id),
   KEY object_lookup (object_type,object_id),
   KEY status_created (status,created_at)
@@ -230,11 +245,35 @@ final class Database {
   tokens_out int(10) unsigned NOT NULL DEFAULT 0,
   ok tinyint(1) NOT NULL DEFAULT 1,
   error text,
+  cost double DEFAULT NULL,
+  mode varchar(16) NOT NULL DEFAULT '',
   created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY  (id),
   KEY created_at (created_at),
   KEY kind_created (kind,created_at)
 ) $c;";
+
+		$sql[] = "CREATE TABLE {$t['indexnow']} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  url text NOT NULL,
+  url_hash char(32) NOT NULL,
+  post_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  reason varchar(20) NOT NULL DEFAULT '',
+  status varchar(20) NOT NULL DEFAULT 'queued',
+  code smallint(5) unsigned NOT NULL DEFAULT 0,
+  note varchar(190) NOT NULL DEFAULT '',
+  tries tinyint(3) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  next_at datetime NOT NULL,
+  sent_at datetime DEFAULT NULL,
+  PRIMARY KEY  (id),
+  KEY url_hash (url_hash),
+  KEY status_next (status,next_at)
+) $c;";
+
+		foreach ( Database_Tables::all() as $slug => $columns ) {
+			$sql[] = "CREATE TABLE {$t[$slug]} (\n  " . trim( $columns ) . "\n) $c;";
+		}
 
 		foreach ( $sql as $statement ) {
 			dbDelta( $statement );

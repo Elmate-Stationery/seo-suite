@@ -216,6 +216,7 @@ final class Importer {
 			foreach ( self::map_post( $source, $id ) as $key => $value ) {
 				if ( $overwrite || '' === Meta::post( $id, $key ) ) {
 					Meta::set_post( $id, $key, $value );
+					\SEO_Suite\AI\Ownership::mark( 'meta:' . $key, $id, Meta::post( $id, $key ), 'imported' );
 				}
 			}
 			Builder::build_post( $id );

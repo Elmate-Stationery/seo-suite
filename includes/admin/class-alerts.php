@@ -16,7 +16,9 @@ final class Alerts {
 
 	/** Cheap count for the menu badge (no database table scans). */
 	public static function badge_count() {
-		return '0' === (string) get_option( 'blog_public' ) ? 1 : 0;
+		$count = '0' === (string) get_option( 'blog_public' ) ? 1 : 0;
+		$pause = \SEO_Suite\AI\Queue::paused();
+		return $count + ( $pause && $pause['manual'] ? 1 : 0 );
 	}
 
 	/**
@@ -32,6 +34,29 @@ final class Alerts {
 				'message'      => __( 'Your site asks search engines not to index it. Visitors from search will not find you until this is changed.', 'seo-suite' ),
 				'action_label' => __( 'Open Reading settings', 'seo-suite' ),
 				'action_url'   => admin_url( 'options-reading.php' ),
+			);
+		}
+
+		$pause = \SEO_Suite\AI\Queue::paused();
+		if ( $pause ) {
+			$alerts[] = array(
+				'level'        => $pause['manual'] ? 'error' : 'warning',
+				'title'        => __( 'The AI Agent queue is paused', 'seo-suite' ),
+				'message'      => $pause['message'] . ' ' . ( $pause['manual'] ? __( 'Pages stay in the queue until this is fixed.', 'seo-suite' ) : __( 'It will be tried again automatically.', 'seo-suite' ) ),
+				'action_label' => __( 'Open AI Agent', 'seo-suite' ),
+				'action_url'   => Menu::url( 'ai-agent' ),
+			);
+		}
+
+		$open = Database::all_tables_exist() ? \SEO_Suite\Evidence\Alerts::open() : 0;
+		if ( $open ) {
+			$alerts[] = array(
+				'level'        => 'warning',
+				/* translators: %d: alerts */
+				'title'        => sprintf( _n( '%d new SEO alert', '%d new SEO alerts', $open, 'seo-suite' ), $open ),
+				'message'      => __( 'Something changed that is worth a look, for example the index status of a page.', 'seo-suite' ),
+				'action_label' => __( 'Open alerts', 'seo-suite' ),
+				'action_url'   => Menu::url( 'ai-agent', array( 'tab' => 'results' ) ),
 			);
 		}
 

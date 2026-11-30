@@ -67,10 +67,10 @@
 	}
 
 	function startTest( post, msg ) {
-		if ( ! window.confirm( __( 'Start a 14-day title test? The AI writes a new SEO title that goes live now. You compare click-through rate afterwards and can revert.' ) ) ) { return; }
-		statusEl( msg, __( 'Starting test…' ) );
+		if ( ! window.confirm( __( 'The AI writes a new SEO title and puts it in the review queue. Nothing changes until you apply it; after that the effect is measured under "Results & indexing". Continue?' ) ) ) { return; }
+		statusEl( msg, __( 'Writing…' ) );
 		api( 'ai/insights/ab/start', 'POST', { post_id: post.post_id } ).then( function ( t ) {
-			statusEl( msg, fmt( 'Test started. New title: %s', t.new ), 'ok' );
+			statusEl( msg, fmt( 'Waiting in the review queue: %s', t.new ), 'ok' );
 		} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } );
 	}
 
@@ -91,18 +91,20 @@
 		root.appendChild( head );
 
 		if ( s.gsc ) {
-			loader( __( 'Opportunity finder' ), __( 'Pages with many impressions but a click-through rate well below what their position normally gets (last 28 days). "Potential" is a rough estimate from average CTR by position.' ), __( 'Find opportunities' ), 'ai/insights/opportunities', function ( out, rows, msg ) {
+			loader( __( 'Opportunity finder' ), __( 'Pages with many impressions but a click-through rate well below what this site itself gets at the same position (last 28 days). "Potential" compares with your own pages and is not a promise.' ), __( 'Find opportunities' ), 'ai/insights/opportunities', function ( out, rows, msg ) {
 				if ( ! rows.length ) { out.appendChild( note( __( 'No clear opportunities right now.' ), 'ok' ) ); return; }
 				selectable( out, msg, rows, [ __( 'Page' ), __( 'Impressions' ), __( 'CTR (expected)' ), __( 'Position' ), __( 'Top query' ), __( 'Potential clicks' ), '' ], function ( r ) {
-					return [ link( r ), r.impressions, r.ctr + '% (' + r.expected + '%)', r.position, r.top_query, '+' + r.potential, btn( __( 'Title test' ), 'seo-button--secondary', function () { startTest( r, msg ); } ) ];
+					return [ link( r ), r.impressions, r.ctr + '% (' + r.expected + '%)', r.position, r.top_query, '+' + r.potential, btn( __( 'Suggest a title' ), 'seo-button--secondary', function () { startTest( r, msg ); } ) ];
 				}, function ( r ) { return r.top_query; } );
 			} );
 
-			loader( __( 'Content decay' ), __( 'Pages that lost at least 30% of their clicks compared with the previous 28 days. Queuing refreshes the search snippet; refresh the page content itself by hand.' ), __( 'Find declining pages' ), 'ai/insights/decay', function ( out, rows, msg ) {
+			loader( __( 'Content decay' ), __( 'Pages that lost at least 30% of their clicks compared with the previous 28 days, with the cause the figures show. Rewriting a snippet only helps when people click less at the same position.' ), __( 'Find declining pages' ), 'ai/insights/decay', function ( out, rows, msg ) {
 				if ( ! rows.length ) { out.appendChild( note( __( 'No pages with a clear decline.' ), 'ok' ) ); return; }
-				selectable( out, msg, rows, [ __( 'Page' ), __( 'Clicks before → now' ), __( 'Drop' ), __( 'Position' ), __( 'Last edited' ) ], function ( r ) {
-					return [ link( r ), r.prev_clicks + ' → ' + r.clicks, '-' + r.drop + '%', r.prev_pos + ' → ' + r.position, r.modified ];
-				} );
+				out.appendChild( grid( [ __( 'Page' ), __( 'Clicks before → now' ), __( 'Drop' ), __( 'Impressions' ), __( 'Position' ), __( 'Cause' ), __( 'Last edited' ) ], rows.map( function ( r ) {
+					return [ link( r ), r.prev_clicks + ' → ' + r.clicks, '-' + r.drop + '%', r.prev_imp + ' → ' + r.impressions, r.prev_pos + ' → ' + ( r.position === null ? '-' : r.position ), h( 'span', null, h( 'strong', { text: r.why } ), r.notes.map( function ( n ) { return h( 'div', { 'class': 'seo-ai-old', text: n } ); } ) ), r.modified ];
+				} ) ) );
+				var fix = rows.filter( function ( r ) { return r.cause === 'ctr' && r.post_id; } );
+				if ( fix.length ) { out.appendChild( h( 'h3', { 'class': 'seo-ai__h3', text: __( 'Fewer clicks at the same position' ) } ) ); selectable( out, msg, fix, [ __( 'Page' ) ], function ( r ) { return [ link( r ) ]; } ); }
 			} );
 		}
 
@@ -110,20 +112,21 @@
 			if ( ! d.items.length ) { out.appendChild( note( __( 'No conflicts found.' ), 'ok' ) ); return; }
 			d.items.forEach( function ( g ) {
 				out.appendChild( h( 'h3', { 'class': 'seo-ai__h3', text: g.query + ( g.total ? ' (' + g.total + ' ' + __( 'impressions' ) + ')' : '' ) } ) );
-				out.appendChild( grid( [ __( 'Page' ), __( 'Impressions' ), __( 'Clicks' ), __( 'Position' ) ], g.pages.map( function ( p ) { return [ link( p ), p.impressions, p.clicks, p.position || '' ]; } ) ) );
+				if ( g.why ) { out.appendChild( h( 'p', { text: g.why } ) ); }
+				out.appendChild( grid( [ __( 'Page' ), __( 'Impressions' ), __( 'Clicks' ), __( 'Position' ), '' ], g.pages.map( function ( p ) { return [ link( p ), p.impressions, p.clicks, p.position || '', g.verdict === 'real' && g.winner === p.type + ':' + p.id ? __( 'Keep this one' ) : '' ]; } ) ) );
 			} );
 			out.appendChild( h( 'p', { 'class': 'seo-card__desc', text: __( 'Fix: pick one page per query, point the others at a different keyphrase, merge them, or link from the weaker page to the stronger one.' ) } ) );
 		} );
 
 		if ( s.gsc ) {
-			var tc = card( __( 'Title tests' ), __( 'A before/after comparison, not a controlled experiment: the new title runs for 14 days and is compared with the 14 days before it (Search Console data lags about 3 days). Needs at least 100 impressions in both periods.' ) );
+			var tc = card( __( 'Title tests' ), __( 'Older tests that are still running. New titles are suggested in the review queue and measured under "Results & indexing".' ) );
 			var tout = h( 'div' );
 			var tmsg = msgEl();
 			var tl = btn( __( 'Show tests' ), 'seo-button--primary', function () {
 				busy( tl, true ); tout.textContent = ''; statusEl( tmsg, __( 'Loading…' ) );
 				api( 'ai/insights/ab' ).then( function ( d ) {
 					statusEl( tmsg, '', 'ok' );
-					if ( ! d.items.length ) { tout.appendChild( h( 'p', { text: __( 'No tests yet. Start one from the Opportunity finder.' ) } ) ); return; }
+					if ( ! d.items.length ) { tout.appendChild( h( 'p', { text: __( 'No older tests.' ) } ) ); return; }
 					var VERDICT = { better: 'Better CTR', worse: 'Worse CTR', inconclusive: 'No clear change', not_enough_data: 'Not enough data' };
 					tout.appendChild( grid( [ __( 'Page' ), __( 'Started' ), __( 'Old title' ), __( 'New title' ), __( 'CTR before → after' ), __( 'Status' ), '' ], d.items.map( function ( t ) {
 						var after = t.result ? ( Math.round( t.result.ctr * 1000 ) / 10 ) + '%' : ( t.days_left ? fmt( '%d days left', t.days_left ) : '…' );
@@ -199,7 +202,7 @@
 		mc.appendChild( h( 'p', null, __( 'Endpoint: ' ), h( 'code', { text: url } ) ) );
 		mc.appendChild( h( 'p', { text: __( 'Switch it on under Settings → Search Console and external agents. Create an Application Password for a user with SEO Suite manager rights (Users → Profile) and send it with HTTP Basic auth over HTTPS.' ) } ) );
 		mc.appendChild( h( 'p', null, __( 'Example (Claude Code): ' ), h( 'code', { text: 'claude mcp add --transport http seo-suite ' + url + ' --header "Authorization: Basic BASE64(username:application-password)"' } ) ) );
-		mc.appendChild( ui.list( [ 'list_pages_needing_seo', 'get_page_seo', 'propose_seo_changes', 'get_search_opportunities', 'list_pending_proposals' ] ) );
+		mc.appendChild( ui.list( [ 'list_pages_needing_seo', 'get_page_seo', 'propose_seo_changes', 'get_search_opportunities', 'list_pending_proposals', 'list_competitors', 'get_competitor_changes', 'get_competitor_products', 'get_competitor_phrases', 'list_opportunities', 'get_report' ] ) );
 		root.appendChild( mc );
 	} ).catch( function ( e ) { root.appendChild( note( e.message, 'error' ) ); } );
 }() );

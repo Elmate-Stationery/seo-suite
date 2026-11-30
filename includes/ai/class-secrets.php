@@ -18,7 +18,7 @@ final class Secrets {
 	const PROVIDERS = array( 'anthropic', 'openai', 'gemini', 'deepseek', 'mistral', 'xai', 'openrouter' );
 
 	/** Every secret the plugin can store: AI providers plus the Search Console service account. */
-	const SLOTS = array( 'anthropic', 'openai', 'gemini', 'deepseek', 'mistral', 'xai', 'openrouter', 'gsc' );
+	const SLOTS = array( 'anthropic', 'openai', 'gemini', 'deepseek', 'mistral', 'xai', 'openrouter', 'gsc', 'dataforseo' );
 
 	private static function constant_name( $provider ) {
 		return 'SEO_SUITE_' . strtoupper( $provider ) . '_KEY';
@@ -44,7 +44,16 @@ final class Secrets {
 		if ( ! is_array( $all ) || empty( $all[ $provider ] ) ) {
 			return '';
 		}
-		return self::decrypt( (string) $all[ $provider ] );
+		$plain = self::decrypt( (string) $all[ $provider ] );
+		// Version 0.8.0 could fall back to plain base64. Encrypt such a key as soon as that is possible.
+		if ( '' !== $plain && 0 === strpos( (string) $all[ $provider ], 'v0:' ) ) {
+			$safe = self::encrypt( $plain );
+			if ( '' !== $safe ) {
+				$all[ $provider ] = $safe;
+				update_option( self::OPTION, $all, false );
+			}
+		}
+		return $plain;
 	}
 
 	public static function has( $provider ) {
@@ -69,9 +78,14 @@ final class Secrets {
 		return strlen( $key ) > 8 ? '••••' . substr( $key, -4 ) : ( '' !== $key ? '••••' : '' );
 	}
 
+	/**
+	 * Save (or with an empty key, remove) a secret.
+	 *
+	 * @return true|\WP_Error Error when the server can't encrypt; nothing is stored then.
+	 */
 	public static function set( $provider, $key ) {
 		if ( ! in_array( $provider, self::SLOTS, true ) ) {
-			return;
+			return new \WP_Error( 'seo_suite_ai_badslot', __( 'Unknown AI provider.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
 		$all = get_option( self::OPTION, array() );
 		$all = is_array( $all ) ? $all : array();
@@ -79,17 +93,28 @@ final class Secrets {
 		if ( '' === $key ) {
 			unset( $all[ $provider ] );
 		} else {
-			$all[ $provider ] = self::encrypt( $key );
+			$safe = self::encrypt( $key );
+			if ( '' === $safe ) {
+				return new \WP_Error(
+					'seo_suite_ai_noencrypt',
+					sprintf( /* translators: %s: constant name */ __( 'This server cannot encrypt the key (the PHP OpenSSL extension is missing), so it was not saved. Add it to wp-config.php as the constant %s instead.', 'seo-suite' ), self::constant_name( $provider ) ),
+					array( 'status' => 400 )
+				);
+			}
+			$all[ $provider ] = $safe;
 		}
 		update_option( self::OPTION, $all, false );
+		return true;
 	}
 
 	private static function secret() {
 		return hash( 'sha256', wp_salt( 'auth' ) . '|seo-suite-ai', true );
 	}
 
+	/** Encrypted value, or '' when this server can't encrypt. */
 	private static function encrypt( $plain ) {
-		if ( function_exists( 'openssl_encrypt' ) && function_exists( 'random_bytes' ) ) {
+		/** Filter: return false to act as if the server had no usable encryption. */
+		if ( apply_filters( 'seo_suite_ai_can_encrypt', function_exists( 'openssl_encrypt' ) && function_exists( 'random_bytes' ) ) && function_exists( 'openssl_encrypt' ) ) {
 			try {
 				$iv  = random_bytes( 12 );
 				$tag = '';
@@ -98,10 +123,10 @@ final class Secrets {
 					return 'v1:' . base64_encode( $iv . $tag . $ct ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
 				}
 			} catch ( \Exception $e ) {
-				// Fall through to the plain encoding below.
+				return '';
 			}
 		}
-		return 'v0:' . base64_encode( $plain ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
+		return '';
 	}
 
 	private static function decrypt( $stored ) {

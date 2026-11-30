@@ -149,6 +149,9 @@ final class Builder {
 		);
 		$id = Repository::upsert( 'term', $term->term_id, $data );
 
+		if ( $id && Options::enabled( 'enable_text_link_counter' ) ) {
+			Link_Tracker::process_term( $term );
+		}
 		if ( $id && is_taxonomy_hierarchical( $term->taxonomy ) ) {
 			Repository::set_hierarchy( $id, array_values( get_ancestors( $term->term_id, $term->taxonomy, 'taxonomy' ) ), 'term' );
 		}
