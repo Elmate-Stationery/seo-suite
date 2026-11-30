@@ -83,7 +83,7 @@
 
 	function dashboard() {
 		rootEl.textContent = '';
-		var c = card( __( 'AI SEO Agent' ), __( 'Claude or ChatGPT writes titles, descriptions, keyphrases and image alt text for your pages and products. You decide how much is automatic.' ) );
+		var c = card( __( 'AI SEO Agent' ), __( 'The AI writes titles, descriptions, keyphrases and image alt text for your pages and products. You decide how much is automatic.' ) );
 		rootEl.appendChild( c );
 		var body = h( 'div' );
 		c.appendChild( body );
@@ -100,6 +100,19 @@
 			body.appendChild( h( 'p', null, h( 'span', { 'class': 'seo-pill seo-pill--on', text: __( 'Connected' ) } ), ' ' + s.provider + ' / ' + s.model ) );
 			if ( s.enabled && s.cron_off ) {
 				body.appendChild( note( __( 'WP-Cron is disabled on this site (DISABLE_WP_CRON). Background runs need a real server cron job calling wp-cron.php. You can still use "Process queue now".' ) ) );
+			}
+			if ( s.pause ) {
+				var pauseBox = h( 'div' );
+				pauseBox.appendChild( note( __( 'The queue is paused.' ) + ' ' + s.pause.message + ' ' + ( s.pause.manual ? __( 'Fix this in the settings, then resume.' ) : fmt( 'It will try again after %s.', new Date( s.pause.until * 1000 ).toLocaleString() ) ), 'error' ) );
+				var resumeBtn = btn( __( 'Resume now' ), 'seo-button--secondary', function () {
+					busy( resumeBtn, true );
+					api( 'ai/queue/resume', 'POST', {} ).then( dashboard ).catch( function ( e ) {
+						busy( resumeBtn, false );
+						pauseBox.appendChild( note( e.message, 'error' ) );
+					} );
+				} );
+				pauseBox.appendChild( h( 'p', null, resumeBtn, ' ', h( 'a', { 'class': 'seo-button seo-button--secondary', href: cfg.settingsUrl, text: __( 'Open settings' ) } ) ) );
+				body.appendChild( pauseBox );
 			}
 			var auto = s.enabled ? __( 'On' ) : __( 'Off' );
 			var next = s.next_run ? new Date( s.next_run * 1000 ).toLocaleString() : '-';
@@ -144,6 +157,7 @@
 						bar.style.width = Math.min( 100, first ? ( ( done + failed ) / first ) * 100 : 100 ) + '%';
 						msg.textContent = fmt( 'Processed %d (failed %d). %d left…', done + failed, failed, r.remaining );
 						if ( r.limit ) { return { limit: true, error: r.error }; }
+						if ( r.paused ) { return { limit: true, error: __( 'The queue is paused.' ) + ' ' + r.error }; }
 						if ( r.remaining > 0 && r.done + r.failed > 0 ) { return step(); }
 						return r;
 					} );
@@ -182,7 +196,7 @@
 		not_in_text: 'Keyphrase not found in the page text',
 		much_shorter: 'Much shorter than the current text'
 	};
-	var STATE_LABEL = { applied: 'Applied', rejected: 'Rejected', stale: 'Changed since the suggestion, not applied', reverted: 'Reverted', failed: 'Failed' };
+	var STATE_LABEL = { applied: 'Applied', rejected: 'Rejected', stale: 'Changed since the suggestion, not applied', kept: 'Edited after it was applied, not reverted', reverted: 'Reverted', failed: 'Failed' };
 
 	var review = { status: 'pending', page: 1 };
 
@@ -242,7 +256,7 @@
 				var pending = it.status === 'pending';
 				var long = it.key === 'post:post_content' || it.new.length > 90;
 				var input = long ? h( 'textarea', { rows: it.key === 'post:post_content' ? 8 : 3, disabled: ! pending, value: it.new } ) : h( 'input', { type: 'text', disabled: ! pending, value: it.new } );
-				var cb = h( 'input', { type: 'checkbox', checked: pending && it.key.indexOf( 'post:' ) !== 0, disabled: ! pending } );
+				var cb = h( 'input', { type: 'checkbox', checked: pending && ! /^(post|faq):/.test( it.key ), disabled: ! pending } );
 				if ( pending ) { fields.push( { key: it.key, cb: cb, input: input, item: it } ); }
 				var row = h( 'div', { 'class': 'seo-ai-item' }, cb, h( 'div', null,
 					h( 'div', { 'class': 'seo-ai-item__label', text: it.label } ),
@@ -267,7 +281,8 @@
 				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } );
 			}
 			var hasPending = fields.length > 0;
-			var hasStale = ( p.items || [] ).some( function ( i ) { return i.status === 'stale'; } );
+			var staleKeys = ( p.items || [] ).filter( function ( i ) { return i.status === 'stale'; } ).map( function ( i ) { return i.key; } );
+			var hasStale = staleKeys.length > 0;
 			if ( hasPending ) {
 				actions.appendChild( btn( __( 'Apply selected' ), 'seo-button--primary', function () {
 					var keys = [], edits = {};
@@ -280,12 +295,14 @@
 					if ( ! keys.length ) { statusEl( msg, __( 'Tick at least one item.' ), 'error' ); return; }
 					post( 'ai/proposals/' + p.id + '/apply', { keys: keys, edits: edits } );
 				} ) );
+			}
+			if ( hasPending || hasStale ) {
 				actions.appendChild( btn( __( 'Reject' ), 'seo-button--secondary', function () { post( 'ai/proposals/' + p.id + '/reject', {} ); } ) );
 			}
 			if ( hasStale ) {
 				actions.appendChild( btn( __( 'Apply anyway' ), 'seo-button--secondary', function () {
 					if ( window.confirm( __( 'These values were changed after the AI made its suggestion. Overwrite them?' ) ) ) {
-						post( 'ai/proposals/' + p.id + '/apply', { force: true } );
+						post( 'ai/proposals/' + p.id + '/apply', { keys: staleKeys, force: true } );
 					}
 				} ) );
 			}

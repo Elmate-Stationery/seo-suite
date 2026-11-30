@@ -37,7 +37,7 @@ function seo_suite_uninstall_site() {
 	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->usermeta} WHERE meta_key LIKE %s", $wpdb->esc_like( '_seo_' ) . '%' ) );
 	// phpcs:enable
 
-	foreach ( array( 'seo_suite_options', 'seo_suite_version', 'seo_suite_db_version', 'seo_suite_first_activated_on', 'seo_suite_indexnow_key', 'seo_suite_flush_rewrite', 'seo_suite_llms_default_applied', 'seo_suite_llms_static_hash', 'seo_suite_ai', 'seo_suite_ai_secrets', 'seo_suite_ai_scan_cursor', 'seo_suite_ai_scan_done' ) as $option ) {
+	foreach ( array( 'seo_suite_options', 'seo_suite_version', 'seo_suite_db_version', 'seo_suite_first_activated_on', 'seo_suite_indexnow_key', 'seo_suite_flush_rewrite', 'seo_suite_llms_default_applied', 'seo_suite_llms_static_hash', 'seo_suite_ai', 'seo_suite_ai_secrets', 'seo_suite_ai_scan_cursor', 'seo_suite_ai_scan_done', 'seo_suite_ai_pause' ) as $option ) {
 		delete_option( $option );
 	}
 	$ts = wp_next_scheduled( 'seo_suite_daily' );

@@ -20,8 +20,7 @@ final class Provider_Gemini extends Provider {
 	}
 
 	public function complete( $system, $user, array $opts = array() ) {
-		// Gemini 2.5 models spend part of the budget on thinking, so leave extra room.
-		$gen     = array( 'maxOutputTokens' => max( 1024, isset( $opts['max_tokens'] ) ? (int) $opts['max_tokens'] : 2000 ) * 2 );
+		$gen     = array( 'maxOutputTokens' => $this->output_limit( $opts ) );
 		$payload = array(
 			'systemInstruction' => array( 'parts' => array( array( 'text' => (string) $system ) ) ),
 			'contents'          => array( array( 'role' => 'user', 'parts' => array( array( 'text' => (string) $user ) ) ) ),
@@ -43,7 +42,7 @@ final class Provider_Gemini extends Provider {
 			return $body;
 		}
 		if ( ! empty( $body['promptFeedback']['blockReason'] ) ) {
-			return new \WP_Error( 'seo_suite_ai_blocked', __( 'Gemini blocked this request.', 'seo-suite' ) );
+			return self::unusable( 'seo_suite_ai_blocked', __( 'Gemini blocked this request.', 'seo-suite' ), 0, 0 );
 		}
 		$cand = isset( $body['candidates'][0] ) ? $body['candidates'][0] : array();
 		$text = '';
@@ -52,16 +51,19 @@ final class Provider_Gemini extends Provider {
 				$text .= $part['text'];
 			}
 		}
+		$usage = isset( $body['usageMetadata'] ) && is_array( $body['usageMetadata'] ) ? $body['usageMetadata'] : array();
+		$tin   = isset( $usage['promptTokenCount'] ) ? (int) $usage['promptTokenCount'] : 0;
+		$tout  = ( isset( $usage['candidatesTokenCount'] ) ? (int) $usage['candidatesTokenCount'] : 0 ) + ( isset( $usage['thoughtsTokenCount'] ) ? (int) $usage['thoughtsTokenCount'] : 0 );
 		if ( isset( $cand['finishReason'] ) && 'MAX_TOKENS' === $cand['finishReason'] ) {
-			return new \WP_Error( 'seo_suite_ai_truncated', __( 'The AI answer was cut off. Try again or use a shorter page.', 'seo-suite' ) );
+			return self::truncated( $tin, $tout );
 		}
 		if ( '' === trim( $text ) ) {
-			return new \WP_Error( 'seo_suite_ai_empty', __( 'The AI service returned no text.', 'seo-suite' ) );
+			return self::no_text( $tin, $tout );
 		}
 		return array(
 			'text'       => $text,
-			'tokens_in'  => isset( $body['usageMetadata']['promptTokenCount'] ) ? (int) $body['usageMetadata']['promptTokenCount'] : 0,
-			'tokens_out' => isset( $body['usageMetadata']['candidatesTokenCount'] ) ? (int) $body['usageMetadata']['candidatesTokenCount'] : 0,
+			'tokens_in'  => $tin,
+			'tokens_out' => $tout,
 		);
 	}
 }

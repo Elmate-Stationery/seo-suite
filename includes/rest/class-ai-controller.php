@@ -48,6 +48,7 @@ final class AI_Controller {
 		$r( '/ai/test', 'POST', array( $this, 'test' ), $m );
 		$r( '/ai/scan', 'POST', array( $this, 'scan' ), $m );
 		$r( '/ai/queue/run', 'POST', array( $this, 'run' ), $m );
+		$r( '/ai/queue/resume', 'POST', array( $this, 'resume' ), $m );
 		$r( '/ai/proposals', 'GET', array( $this, 'proposals' ), $m );
 		$r( '/ai/proposals/(?P<id>\d+)/apply', 'POST', array( $this, 'apply' ), $m );
 		$r( '/ai/proposals/(?P<id>\d+)/reject', 'POST', array( $this, 'reject' ), $m );
@@ -94,6 +95,7 @@ final class AI_Controller {
 				'usage'      => Store::usage_today(),
 				'limit'      => (int) Settings::get( 'daily_limit' ),
 				'tokens'     => array( 'in' => $tin, 'out' => $tout ),
+				'pause'      => Queue::paused(),
 				'next_run'   => $next ? (int) $next : 0,
 				'scan_done'  => (int) get_option( 'seo_suite_ai_scan_done', 0 ),
 				'types'      => Settings::post_types(),
@@ -127,7 +129,10 @@ final class AI_Controller {
 						} elseif ( strlen( $key ) < 20 || preg_match( '/\s/', $key ) ) {
 							return new \WP_Error( 'seo_suite_ai_badkey', __( 'That does not look like a valid API key.', 'seo-suite' ), array( 'status' => 400 ) );
 						}
-						Secrets::set( $p, $key );
+						$stored = Secrets::set( $p, $key );
+						if ( is_wp_error( $stored ) ) {
+							return $stored;
+						}
 					}
 				}
 			}
@@ -141,6 +146,7 @@ final class AI_Controller {
 		}
 		unset( $body['keys'] );
 		$saved = Settings::update( $body );
+		Queue::resume(); // The new settings may have fixed the problem.
 		return rest_ensure_response( array( 'saved' => true, 'settings' => $saved, 'keys' => $this->key_status() ) );
 	}
 
@@ -149,6 +155,7 @@ final class AI_Controller {
 		if ( is_wp_error( $res ) ) {
 			return $res;
 		}
+		Queue::resume();
 		return rest_ensure_response( array( 'ok' => true, 'provider' => $res['provider'], 'model' => $res['model'] ) );
 	}
 
@@ -164,9 +171,14 @@ final class AI_Controller {
 			return new \WP_Error( 'seo_suite_ai_nokey', __( 'No API key saved for the selected AI provider.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
 		if ( function_exists( 'set_time_limit' ) ) {
-			@set_time_limit( 120 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			@set_time_limit( 600 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		}
 		return rest_ensure_response( Queue::process( 1 ) );
+	}
+
+	public function resume() {
+		Queue::resume();
+		return rest_ensure_response( array( 'resumed' => true ) );
 	}
 
 	public function enqueue( \WP_REST_Request $r ) {
@@ -304,7 +316,7 @@ final class AI_Controller {
 			return new \WP_Error( 'seo_suite_ai_notallowed', __( 'The AI agent is not enabled for this content type.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
 		if ( function_exists( 'set_time_limit' ) ) {
-			@set_time_limit( 120 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			@set_time_limit( 600 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		}
 		$res = Optimizer::generate(
 			$post_id,

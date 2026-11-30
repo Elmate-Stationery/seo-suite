@@ -16,6 +16,9 @@ final class Store {
 	/** Proposal states. */
 	const OPEN_STATES = array( 'queued', 'running', 'pending' );
 
+	/** A running row older than this (seconds) was left behind by a crashed worker. */
+	const STALE_AFTER = 1800;
+
 	private static function t( $slug ) {
 		return Database::table( $slug );
 	}
@@ -106,14 +109,26 @@ final class Store {
 		return $out;
 	}
 
-	/** Queued rows, plus rows stuck in "running" for more than 15 minutes. */
+	/** Queued rows, plus rows a crashed worker left in "running". */
 	public static function next_queued( $limit ) {
 		global $wpdb;
 		$t   = self::t( 'ai_proposals' );
-		$cut = gmdate( 'Y-m-d H:i:s', time() - 15 * MINUTE_IN_SECONDS );
+		$cut = gmdate( 'Y-m-d H:i:s', time() - self::STALE_AFTER );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE status = 'queued' OR (status = 'running' AND updated_at < %s) ORDER BY id ASC LIMIT %d", $cut, (int) $limit ), ARRAY_A );
 		return array_map( array( __CLASS__, 'decode' ), (array) $rows );
+	}
+
+	/**
+	 * Take a queued row for this process. The database decides in one statement,
+	 * so two workers can never generate (and pay for) the same page.
+	 */
+	public static function claim( $id ) {
+		global $wpdb;
+		$t   = self::t( 'ai_proposals' );
+		$cut = gmdate( 'Y-m-d H:i:s', time() - self::STALE_AFTER );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return 1 === (int) $wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET status = 'running', updated_at = %s WHERE id = %d AND (status = 'queued' OR (status = 'running' AND updated_at < %s))", self::now(), (int) $id, $cut ) );
 	}
 
 	public static function open_id( $object_id ) {

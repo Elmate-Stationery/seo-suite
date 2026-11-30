@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.8.0
+Stable tag: 0.8.1
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -21,6 +21,17 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * Setup wizard, task list, alert center, dashboard widget, admin bar menu, multisite overview
 
 == Changelog ==
+
+= 0.8.1 =
+* Fix: "Apply anyway" works on suggestions held back because the page changed, and revert restores the text that was overwritten.
+* Fix: FAQ suggestions count as page text, so the automatic "SEO fields" mode and "Apply all pending SEO fields" no longer publish them.
+* Fix: applied alt text is also written to images inside the page when their alt is empty or still the old library text. Hand-written alt text is kept, and revert undoes it.
+* Fix: images sent to the AI are labelled with their ID, and alt text is only requested for images the model can see.
+* Fix: the queue pauses on key, billing, model and outage errors instead of failing every page. Outages are retried automatically; an alert and a Resume button explain the rest.
+* Fix: two queue workers can no longer process the same page.
+* Fix: output limits match the model, with room for models that think first. A cut-off answer is asked again once with more room, and an unreadable answer gets one repair request. Each counts toward the daily limit.
+* Security: API keys are never stored without encryption. Keys saved as plain base64 by 0.8.0 are encrypted on first use; if the server cannot encrypt, use a wp-config.php constant.
+* New: automated tests (php tests/run.php).
 
 = 0.8.0 =
 * New: AI SEO Agent (Tools: AI Agent). Claude or ChatGPT writes SEO titles, meta descriptions, focus keyphrases, social text, image alt text, excerpts and (optionally) WooCommerce product descriptions.

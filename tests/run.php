@@ -1,0 +1,467 @@
+<?php
+/**
+ * AI Agent tests. No WordPress, database, network or API key needed:
+ *
+ *     php tests/run.php
+ *
+ * @package SEO_Suite
+ */
+
+// phpcs:ignoreFile
+
+use SEO_Suite\AI\Applier;
+use SEO_Suite\AI\Client;
+use SEO_Suite\AI\Optimizer;
+use SEO_Suite\AI\Provider_Anthropic;
+use SEO_Suite\AI\Provider_Compat;
+use SEO_Suite\AI\Provider_Gemini;
+use SEO_Suite\AI\Provider_Openai;
+use SEO_Suite\AI\Queue;
+use SEO_Suite\AI\Secrets;
+use SEO_Suite\AI\Store;
+
+if ( 'cli' !== PHP_SAPI ) {
+	exit;
+}
+error_reporting( E_ALL );
+set_error_handler(
+	static function ( $no, $msg, $file, $line ) {
+		if ( error_reporting() & $no ) {
+			throw new ErrorException( $msg, 0, $no, $file, $line );
+		}
+		return true;
+	}
+);
+require __DIR__ . '/stubs.php';
+require SEO_SUITE_DIR . 'includes/class-autoloader.php';
+SEO_Suite\Autoloader::register();
+
+function item( $key, $old, $new, $status = 'pending' ) {
+	return array( 'key' => $key, 'label' => $key, 'old' => $old, 'new' => $new, 'status' => $status, 'warn' => array(), 'preview' => '' );
+}
+function proposal( array $items, $post = 1 ) {
+	return Store::insert( $post, 'pending', 'manual', array( 'items' => $items ) );
+}
+function state( $id, $n = 0 ) {
+	return Store::get( $id )['payload']['items'][ $n ]['status'];
+}
+function queued( $post ) {
+	T::post( $post );
+	return Store::insert( $post, 'queued', 'manual' );
+}
+function row_status( $id ) {
+	return Store::get( $id )['status'];
+}
+function claude( $text, $stop = 'end_turn' ) {
+	return array( 200, array( 'content' => array( array( 'type' => 'text', 'text' => $text ) ), 'stop_reason' => $stop, 'usage' => array( 'input_tokens' => 10, 'output_tokens' => 5 ) ) );
+}
+function api_error( $code, $message = 'nope', $type = '', array $headers = array() ) {
+	return array( $code, array( 'error' => array( 'message' => $message, 'type' => $type ) ), $headers );
+}
+function anthropic( array $settings = array() ) {
+	T::settings( array_merge( array( 'provider' => 'anthropic', 'anthropic_model' => 'claude-sonnet-5-5' ), $settings ) );
+	Secrets::set( 'anthropic', 'sk-test-key-1234567890abcdef' );
+}
+const META = '{"seo_title":"A good title","meta_description":"A description.","focus_keyphrase":"plain page"}';
+
+$tests = array();
+
+/* Alt text in content ------------------------------------------------------ */
+
+$tests['replace_alt fills empty and old alts only'] = static function () {
+	$html = '<img class="wp-image-7" src="a.jpg" alt=""><img src="b.jpg" class="x wp-image-7"/><img class="wp-image-7" alt="Hand written"><img class="wp-image-77" alt=""><img class="wp-image-7" alt=\'Old &amp; big\'>';
+	$out  = Applier::replace_alt( $html, 7, array( '', 'Old & big' ), 'New "alt"', $n );
+	T::same( 3, $n, 'count' );
+	T::same( 3, substr_count( $out, 'alt="New &quot;alt&quot;"' ), 'new alts' );
+	T::ok( strpos( $out, 'alt="Hand written"' ), 'hand-written alt stays' );
+	T::ok( strpos( $out, '<img class="wp-image-77" alt="">' ), 'other image stays' );
+};
+$tests['replace_alt leaves cover blocks and data attributes alone'] = static function () {
+	$cover = '<img class="wp-block-cover__image-background wp-image-7" alt="">';
+	T::same( $cover, Applier::replace_alt( $cover, 7, array( '' ), 'X' ), 'cover' );
+	T::same( '<img data-alt="keep" title="a > b" class="wp-image-7" alt="X">', Applier::replace_alt( '<img data-alt="keep" title="a > b" class="wp-image-7" alt="">', 7, array( '' ), 'X' ), 'data-alt and > in a value' );
+};
+$tests['alt apply and revert also change the page'] = static function () {
+	T::attachment( 7 );
+	T::post( 1, '<p>x</p><img class="wp-image-7" alt="">' );
+	$id = proposal( array( item( 'alt:7', '', 'A red chair' ) ) );
+	Applier::apply( $id );
+	T::same( 'A red chair', T::$meta[7]['_wp_attachment_image_alt'], 'library' );
+	T::ok( strpos( T::$posts[1]['post_content'], 'alt="A red chair"' ), 'content' );
+	Applier::revert( $id );
+	T::same( '', get_post_meta( 7, '_wp_attachment_image_alt' ), 'library reverted' );
+	T::same( '<p>x</p><img class="wp-image-7" alt="">', T::$posts[1]['post_content'], 'content reverted' );
+};
+$tests['background alt change keeps embeds'] = static function () {
+	T::$kses = true;
+	T::attachment( 7 );
+	T::post( 1, '<iframe src="v"></iframe><img class="wp-image-7" alt="">' );
+	Applier::apply( proposal( array( item( 'alt:7', '', 'Chair' ) ) ), null, array(), false, true );
+	T::ok( strpos( T::$posts[1]['post_content'], 'alt="Chair"' ), 'alt written' );
+	T::ok( false !== strpos( T::$posts[1]['post_content'], '<iframe' ), 'iframe kept' );
+	T::ok( T::$kses, 'filters restored' );
+};
+
+/* Apply, stale, force, revert ------------------------------------------------ */
+
+$tests['apply then revert'] = static function () {
+	T::post( 1 );
+	$id = proposal( array( item( 'meta:title', '', 'New title' ) ) );
+	Applier::apply( $id );
+	T::same( 'New title', T::$meta[1]['_seo_title'], 'written' );
+	T::same( 'applied', row_status( $id ), 'row' );
+	Applier::revert( $id );
+	T::same( '', get_post_meta( 1, '_seo_title' ), 'reverted' );
+};
+$tests['stale item is held back, then Apply anyway works'] = static function () {
+	T::post( 1 );
+	T::$meta[1]['_seo_title'] = 'Human edit';
+	$id = proposal( array( item( 'meta:title', '', 'AI title' ) ) );
+	Applier::apply( $id );
+	T::same( 'stale', state( $id ), 'stale' );
+	T::same( 'pending', row_status( $id ), 'row stays open' );
+	T::same( 'Human edit', T::$meta[1]['_seo_title'], 'not overwritten' );
+	Applier::apply( $id, array( 'meta:title' ), array(), true );
+	T::same( 'applied', state( $id ), 'forced' );
+	T::same( 'AI title', T::$meta[1]['_seo_title'], 'overwritten' );
+	Applier::revert( $id );
+	T::same( 'Human edit', T::$meta[1]['_seo_title'], 'revert restores the human text' );
+};
+$tests['force without keys leaves other pending items'] = static function () {
+	T::post( 1 );
+	$id = proposal( array( item( 'meta:title', 'x', 'T', 'stale' ), item( 'meta:metadesc', '', 'D' ) ) );
+	Applier::apply( $id, null, array(), true );
+	T::same( 'applied', state( $id, 0 ), 'stale applied' );
+	T::same( 'pending', state( $id, 1 ), 'pending untouched' );
+};
+$tests['revert keeps later edits'] = static function () {
+	T::post( 1 );
+	$id = proposal( array( item( 'meta:title', '', 'AI' ) ) );
+	Applier::apply( $id );
+	T::$meta[1]['_seo_title'] = 'Edited later';
+	Applier::revert( $id );
+	T::same( 'kept', state( $id ), 'kept' );
+	T::same( 'Edited later', T::$meta[1]['_seo_title'], 'edit survives' );
+};
+$tests['users without rights cannot apply'] = static function () {
+	T::post( 1 );
+	T::$user_can = false;
+	T::ok( is_wp_error( Applier::apply( proposal( array( item( 'meta:title', '', 'x' ) ) ) ) ), 'forbidden' );
+};
+$tests['FAQ counts as page content'] = static function () {
+	T::ok( Applier::is_content_key( 'faq:append' ), 'faq' );
+	T::ok( Applier::is_content_key( 'post:post_title' ), 'post' );
+	T::ok( ! Applier::is_content_key( 'meta:title' ), 'meta' );
+	T::ok( ! Applier::is_content_key( 'alt:7' ), 'alt' );
+};
+$tests['FAQ and alt text in one proposal revert cleanly'] = static function () {
+	T::attachment( 7 );
+	T::post( 1, '<img class="wp-image-7" alt="">' );
+	$id = proposal( array( item( 'faq:append', '', '[{"question":"Q?","answer":"A & B"}]' ), item( 'alt:7', '', 'Chair' ) ) );
+	Applier::apply( $id );
+	T::ok( strpos( T::$posts[1]['post_content'], 'wp:seo-suite/faq-block' ), 'faq added' );
+	Applier::revert( $id );
+	T::same( '<img class="wp-image-7" alt="">', T::$posts[1]['post_content'], 'page is back to the start' );
+};
+
+/* Secrets ------------------------------------------------------------------ */
+
+$tests['keys are encrypted'] = static function () {
+	T::same( true, Secrets::set( 'openai', 'sk-secret-value-123456' ), 'saved' );
+	$raw = T::$options[ Secrets::OPTION ]['openai'];
+	T::same( 'v1:', substr( $raw, 0, 3 ), 'v1' );
+	T::ok( false === strpos( base64_decode( substr( $raw, 3 ) ), 'sk-secret' ), 'not readable' );
+	T::same( 'sk-secret-value-123456', Secrets::get( 'openai' ), 'round trip' );
+};
+$tests['no encryption means no storage'] = static function () {
+	add_filter( 'seo_suite_ai_can_encrypt', static function () { return false; } );
+	$res = Secrets::set( 'openai', 'sk-secret-value-123456' );
+	T::ok( is_wp_error( $res ), 'error' );
+	T::ok( strpos( $res->get_error_message(), 'SEO_SUITE_OPENAI_KEY' ), 'names the constant' );
+	T::same( '', Secrets::get( 'openai' ), 'nothing stored' );
+	T::$options[ Secrets::OPTION ] = array( 'openai' => 'v0:' . base64_encode( 'old-key' ) );
+	T::same( 'old-key', Secrets::get( 'openai' ), 'old key still readable' );
+};
+$tests['old base64 keys are upgraded'] = static function () {
+	T::$options[ Secrets::OPTION ] = array( 'openai' => 'v0:' . base64_encode( 'old-key' ) );
+	T::same( 'old-key', Secrets::get( 'openai' ), 'read' );
+	T::same( 'v1:', substr( T::$options[ Secrets::OPTION ]['openai'], 0, 3 ), 'encrypted now' );
+	T::same( 'old-key', Secrets::get( 'openai' ), 'read again' );
+};
+
+/* Output limits --------------------------------------------------------------- */
+
+$tests['reasoning models get headroom'] = static function () {
+	$limit = static function ( $model, $opts = array( 'max_tokens' => 2500 ) ) {
+		return ( new Provider_Compat( 'k', $model, 'openrouter', 'https://x' ) )->output_limit( $opts );
+	};
+	foreach ( array( 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5', 'anthropic/claude-sonnet-5', 'gpt-5-mini', 'gpt-5.1', 'openai/o3', 'o4-mini', 'gemini-2.5-flash', 'gemini-3-pro', 'grok-4', 'deepseek-reasoner' ) as $m ) {
+		T::same( 10500, $limit( $m ), $m );
+	}
+	foreach ( array( 'claude-opus-4-8', 'claude-haiku-4-5', 'claude-sonnet-4-20250514', 'gpt-4o', 'gpt-4.1-mini', 'gpt-5-chat-latest', 'mistral-large-latest', 'deepseek-chat', 'grok-3' ) as $m ) {
+		T::same( 2500, $limit( $m ), $m );
+	}
+	T::same( 1024, $limit( 'gpt-4o', array( 'max_tokens' => 200 ) ), 'floor' );
+	T::same( 21000, $limit( 'gpt-5', array( 'max_tokens' => 2500, 'boost' => 2 ) ), 'boost' );
+	T::same( 4096, $limit( 'claude-3-haiku-20240307', array( 'max_tokens' => 9000 ) ), 'model cap' );
+};
+
+/* Client: JSON repair, truncation ------------------------------------------- */
+
+$tests['parse_json tolerates fences and chatter'] = static function () {
+	T::same( array( 'a' => 1 ), Client::parse_json( "```json\n{\"a\":1}\n```" ), 'fence' );
+	T::same( array( 'a' => 1 ), Client::parse_json( 'Sure: {"a":1} done' ), 'chatter' );
+	T::same( null, Client::parse_json( '{"a":' ), 'broken' );
+};
+$tests['broken JSON is repaired once'] = static function () {
+	anthropic();
+	T::$http = array( claude( '{"a": "broken-answer" "c": 1}' ), claude( '{"a":"b","c":1}' ) );
+	$res = Client::ask( 'generate', 1, 's', 'u', array( 'json' => true, 'images' => array( array( 'id' => 1, 'url' => 'https://x/i.jpg' ) ) ) );
+	T::same( array( 'a' => 'b', 'c' => 1 ), $res['data'], 'data' );
+	T::same( 20, $res['tokens_in'], 'tokens of both requests' );
+	T::same( 2, Store::usage_today(), 'both counted' );
+	T::ok( strpos( json_encode( T::$requests[0] ), 'i.jpg' ), 'image sent first' );
+	T::ok( strpos( json_encode( T::$requests[1] ), 'broken-answer' ), 'bad answer sent back' );
+	T::ok( false === strpos( json_encode( T::$requests[1] ), 'i.jpg' ), 'images not sent twice' );
+};
+$tests['JSON error after a failed repair'] = static function () {
+	anthropic();
+	T::$http = array( claude( 'no json' ), claude( 'still none' ) );
+	T::same( 'seo_suite_ai_json', Client::ask( 'generate', 1, 's', 'u', array( 'json' => true ) )->get_error_code(), 'error' );
+};
+$tests['no repair beyond the daily limit'] = static function () {
+	anthropic( array( 'daily_limit' => 1 ) );
+	T::$http = array( claude( 'no json' ) );
+	T::same( 'seo_suite_ai_json', Client::ask( 'generate', 1, 's', 'u', array( 'json' => true ) )->get_error_code(), 'json error' );
+	T::same( 'seo_suite_ai_limit', Client::ask( 'generate', 1, 's', 'u', array( 'json' => true ) )->get_error_code(), 'limit' );
+};
+$tests['cut-off answer is asked again with more room'] = static function () {
+	anthropic();
+	T::$http = array( claude( '{"a"', 'max_tokens' ), claude( '{"a":1}' ) );
+	$res = Client::ask( 'generate', 1, 's', 'u', array( 'json' => true, 'max_tokens' => 2500 ) );
+	T::same( array( 'a' => 1 ), $res['data'], 'data' );
+	T::same( array( 10500, 21000 ), array( T::$requests[0]['body']['max_tokens'], T::$requests[1]['body']['max_tokens'] ), 'limits' );
+};
+$tests['refusals are not retried'] = static function () {
+	anthropic();
+	T::$http = array( claude( '', 'refusal' ) );
+	T::same( 'seo_suite_ai_refused', Client::ask( 'generate', 1, 's', 'u', array( 'json' => true ) )->get_error_code(), 'refused' );
+};
+$tests['HTTP retries'] = static function () {
+	anthropic();
+	T::$http = array( api_error( 529 ), api_error( 429, 'slow', '', array( 'retry-after' => '7' ) ), claude( '{"a":1}' ) );
+	T::same( array( 'a' => 1 ), Client::ask( 'generate', 1, 's', 'u', array( 'json' => true ) )['data'], 'third try' );
+	T::same( array( 2, 7 ), $GLOBALS['slept'], 'waits' );
+	T::$http = array( api_error( 401 ) );
+	T::same( 'seo_suite_ai_api', Client::ask( 'generate', 1, 's', 'u', array() )->get_error_code(), '401 once' );
+	T::$http = array( api_error( 429, 'slow', '', array( 'retry-after' => '600' ) ) );
+	T::same( 600, Client::ask( 'generate', 1, 's', 'u', array() )->get_error_data()['retry_after'], 'long wait is handed to the queue' );
+};
+
+/* Providers: what is sent ----------------------------------------------------- */
+
+$tests['images are labelled for every vision provider'] = static function () {
+	$opts = array( 'json' => true, 'images' => array( array( 'id' => 7, 'url' => 'https://x/7.jpg' ), array( 'id' => 9, 'url' => 'https://x/9.jpg' ) ) );
+	T::$http = array( claude( '{}' ) );
+	( new Provider_Anthropic( 'k', 'claude-sonnet-5-5' ) )->complete( 's', 'u', $opts );
+	$c = T::$requests[0]['body']['messages'][0]['content'];
+	T::same( array( 'text', 'image', 'text', 'image', 'text' ), array_column( $c, 'type' ), 'claude order' );
+	T::same( 'Image ID 9:', $c[2]['text'], 'claude label' );
+	T::same( 'https://x/9.jpg', $c[3]['source']['url'], 'claude image follows its label' );
+
+	T::$http = array( array( 200, array( 'status' => 'completed', 'output' => array( array( 'type' => 'message', 'content' => array( array( 'type' => 'output_text', 'text' => '{}' ) ) ) ) ) ) );
+	$res = ( new Provider_Openai( 'k', 'gpt-5-mini' ) )->complete( 's', 'u', $opts );
+	T::ok( ! is_wp_error( $res ), 'openai answer' );
+	$sent = json_encode( T::$requests[1]['body'], JSON_UNESCAPED_SLASHES );
+	T::ok( strpos( $sent, 'Image ID 7:' ) < strpos( $sent, '/7.jpg' ) && strpos( $sent, '/7.jpg' ) < strpos( $sent, 'Image ID 9:' ) && strpos( $sent, 'Image ID 9:' ) < strpos( $sent, '/9.jpg' ), 'openai order' );
+	foreach ( SEO_Suite\AI\Settings::providers() as $id => $p ) {
+		T::same( in_array( $id, array( 'anthropic', 'openai' ), true ), ! empty( $p['vision'] ), $id . ' vision flag (only providers that send images may have it)' );
+	}
+};
+$tests['gemini and compat truncation'] = static function () {
+	T::$http = array(
+		array( 200, array( 'candidates' => array( array( 'finishReason' => 'MAX_TOKENS', 'content' => array( 'parts' => array( array( 'text' => '{' ) ) ) ) ), 'usageMetadata' => array( 'promptTokenCount' => 3, 'candidatesTokenCount' => 4, 'thoughtsTokenCount' => 5 ) ) ),
+		array( 200, array( 'choices' => array( array( 'finish_reason' => 'length', 'message' => array( 'content' => '{' ) ) ) ) ),
+	);
+	$e = ( new Provider_Gemini( 'k', 'gemini-2.5-flash' ) )->complete( 's', 'u', array( 'max_tokens' => 2500 ) );
+	T::same( 'seo_suite_ai_truncated', $e->get_error_code(), 'gemini' );
+	T::same( 9, $e->get_error_data()['tokens_out'], 'gemini thinking tokens counted' );
+	T::same( 10500, T::$requests[0]['body']['generationConfig']['maxOutputTokens'], 'gemini limit' );
+	T::same( 'seo_suite_ai_truncated', ( new Provider_Compat( 'k', 'mistral-large', 'mistral', 'https://x' ) )->complete( 's', 'u', array() )->get_error_code(), 'compat' );
+};
+
+/* Optimizer: vision ------------------------------------------------------------ */
+
+$tests['alt text is only requested for images the model sees'] = static function () {
+	anthropic( array( 'use_vision' => true ) );
+	T::attachment( 7, '', 'https://x/7.jpg' );
+	T::attachment( 8, '', '' );
+	T::post( 1, '<img class="wp-image-7"><img class="wp-image-8">' );
+	T::$http = array( claude( '{"image_alts":[{"id":7,"alt":"Seen chair"},{"id":8,"alt":"Guessed"}]}' ) );
+	$res = Optimizer::generate( 1, array( 'fields' => array( 'image_alt' ) ) );
+	T::same( array( 'alt:7' ), array_column( $res['changes'], 'key' ), 'only the seen image' );
+	$text = json_encode( T::$requests[0]['body'] );
+	T::ok( strpos( $text, 'Image ID 7:' ), 'label' );
+	T::ok( false === strpos( $text, 'id 8' ), 'unseen image not listed' );
+};
+$tests['text-only providers are told they cannot see'] = static function () {
+	T::settings( array( 'provider' => 'deepseek', 'use_vision' => true ) );
+	Secrets::set( 'deepseek', 'sk-test-key-1234567890abcdef' );
+	T::attachment( 7, '', 'https://x/7.jpg' );
+	T::post( 1, '<img class="wp-image-7">' );
+	T::$http = array( array( 200, array( 'choices' => array( array( 'finish_reason' => 'stop', 'message' => array( 'content' => '{"image_alts":[]}' ) ) ) ) ) );
+	Optimizer::generate( 1, array( 'fields' => array( 'image_alt' ) ) );
+	T::ok( strpos( json_encode( T::$requests[0]['body'] ), 'You cannot see the images' ), 'prompt' );
+};
+$tests['no request when no image can be sent'] = static function () {
+	anthropic( array( 'use_vision' => true ) );
+	T::attachment( 8, '', '' );
+	T::post( 1, '<img class="wp-image-8">' );
+	T::same( array(), Optimizer::generate( 1, array( 'fields' => array( 'image_alt' ) ) )['changes'], 'nothing' );
+	T::same( array(), T::$requests, 'no request' );
+};
+
+/* Queue ------------------------------------------------------------------------ */
+
+$tests['a row can be claimed once'] = static function () {
+	$id = queued( 1 );
+	T::ok( Store::claim( $id ), 'first worker' );
+	T::ok( ! Store::claim( $id ), 'second worker' );
+	$GLOBALS['wpdb']->rows['wp_seo_ai_proposals'][ $id ]['updated_at'] = gmdate( 'Y-m-d H:i:s', time() - Store::STALE_AFTER - 5 );
+	T::ok( Store::claim( $id ), 'crashed row is taken over' );
+};
+$tests['rows another worker is busy with are left alone'] = static function () {
+	anthropic();
+	$a = queued( 1 );
+	$b = queued( 2 );
+	Store::claim( $a );
+	T::$http = array( claude( META ) );
+	T::same( 1, Queue::process( 5 )['done'], 'one done' );
+	T::same( array( 'running', 'pending' ), array( row_status( $a ), row_status( $b ) ), 'states' );
+};
+$tests['a run handles no more pages than asked'] = static function () {
+	anthropic();
+	queued( 1 );
+	queued( 2 );
+	T::$http = array( claude( META ) );
+	$out = Queue::process( 1 );
+	T::same( array( 1, 1 ), array( $out['done'], $out['remaining'] ), 'one of two' );
+};
+$tests['bad key pauses until someone resumes'] = static function () {
+	anthropic();
+	$a = queued( 1 );
+	$b = queued( 2 );
+	T::$http = array( api_error( 401, 'invalid x-api-key', 'authentication_error' ) );
+	$out = Queue::process( 5 );
+	T::ok( $out['paused'], 'paused' );
+	T::same( array( 'queued', 'queued' ), array( row_status( $a ), row_status( $b ) ), 'nothing failed' );
+	T::same( 'auth', Queue::paused()['reason'], 'reason' );
+	T::ok( Queue::process( 5 )['paused'], 'no request while paused' );
+	Queue::resume();
+	T::$http = array( claude( META ), claude( META ) );
+	T::same( 2, Queue::process( 5 )['done'], 'resumed' );
+};
+$tests['outage backs off, retries and clears'] = static function () {
+	anthropic();
+	$id = queued( 1 );
+	T::$http = array( api_error( 503 ), api_error( 503 ), api_error( 503 ) );
+	Queue::process( 1 );
+	$p = Queue::paused();
+	T::same( array( 'outage', false, 1 ), array( $p['reason'], $p['manual'], $p['fails'] ), 'state' );
+	T::ok( abs( $p['until'] - time() - 300 ) < 3, '5 minutes' );
+	T::$options[ Queue::PAUSE ]['until'] = time() - 1;
+	T::$http = array( api_error( 503 ), api_error( 503 ), api_error( 503 ) );
+	Queue::process( 1 );
+	T::ok( abs( Queue::paused()['until'] - time() - 600 ) < 3, '10 minutes' );
+	T::$options[ Queue::PAUSE ]['until'] = time() - 1;
+	T::$http = array( claude( META ) );
+	T::same( 1, Queue::process( 1 )['done'], 'done' );
+	T::same( null, Queue::pause_state(), 'cleared' );
+	T::ok( ! isset( Store::get( $id )['payload']['attempts'] ), 'attempts removed' );
+};
+$tests['a page that always times out stops blocking the queue'] = static function () {
+	anthropic();
+	$id = queued( 1 );
+	for ( $i = 0; $i < Queue::MAX_ATTEMPTS; $i++ ) {
+		T::same( 'queued', row_status( $id ), 'still queued before try ' . $i );
+		T::$options[ Queue::PAUSE ] = array();
+		T::$http = array( new WP_Error( 'http', 'timeout' ), new WP_Error( 'http', 'timeout' ), new WP_Error( 'http', 'timeout' ) );
+		Queue::process( 1 );
+	}
+	T::same( 'failed', row_status( $id ), 'failed at last' );
+};
+$tests['page errors fail the page only'] = static function () {
+	anthropic();
+	$a = queued( 1 );
+	queued( 2 );
+	T::$http = array( api_error( 400, 'Could not download image' ), claude( META ) );
+	$out = Queue::process( 5 );
+	T::same( array( 1, 1, false ), array( $out['done'], $out['failed'], $out['paused'] ), 'result' );
+	T::same( 'failed', row_status( $a ), 'failed' );
+};
+$tests['daily limit leaves the row queued'] = static function () {
+	anthropic( array( 'daily_limit' => 1 ) );
+	queued( 1 );
+	$b = queued( 2 );
+	T::$http = array( claude( META ) );
+	$out = Queue::process( 5 );
+	T::ok( $out['limit'] && ! $out['paused'], 'limit' );
+	T::same( 'queued', row_status( $b ), 'still queued' );
+};
+$tests['background tick respects pause and lock'] = static function () {
+	anthropic( array( 'enabled' => true ) );
+	queued( 1 );
+	T::$transients[ Queue::LOCK ] = 1;
+	( new Queue() )->tick();
+	T::same( array(), T::$requests, 'locked' );
+	T::$transients = array();
+	T::$options[ Queue::PAUSE ] = array( 'reason' => 'auth', 'manual' => true, 'message' => 'bad key' );
+	( new Queue() )->tick();
+	T::same( array(), T::$requests, 'paused' );
+	Queue::resume();
+	T::$http = array( claude( META ) );
+	( new Queue() )->tick();
+	T::same( 1, count( T::$requests ), 'runs' );
+	T::same( array(), T::$transients, 'lock released' );
+};
+$tests['service problems are recognised'] = static function () {
+	$kind = static function ( $http, $msg = '', $reason = '', $code = 'seo_suite_ai_api' ) {
+		$p = Queue::service_problem( new WP_Error( $code, $msg, array( 'http_code' => $http, 'reason' => $reason ) ) );
+		return $p ? $p['reason'] : null;
+	};
+	T::same( 'auth', $kind( 403 ), '403' );
+	T::same( 'auth', $kind( 400, 'API key not valid. Please pass a valid API key.', 'INVALID_ARGUMENT' ), 'gemini key' );
+	T::same( 'billing', $kind( 400, 'Your credit balance is too low' ), 'claude credit' );
+	T::same( 'billing', $kind( 429, 'quota', 'insufficient_quota' ), 'openai quota' );
+	T::same( 'billing', $kind( 402 ), '402' );
+	T::same( 'model', $kind( 404 ), '404' );
+	T::same( 'rate', $kind( 429 ), '429' );
+	T::same( 'outage', $kind( 529 ), '529' );
+	T::same( 'network', $kind( 0, '', '', 'seo_suite_ai_http' ), 'network' );
+	T::same( 'nokey', $kind( 0, '', '', 'seo_suite_ai_nokey' ), 'no key' );
+	T::same( null, $kind( 400, 'prompt is too long' ), 'page problem' );
+	T::same( null, $kind( 0, '', '', 'seo_suite_ai_json' ), 'json' );
+};
+$tests['automatic SEO-field mode does not publish page text'] = static function () {
+	anthropic( array( 'mode' => 'auto_meta', 'f_page_title' => true ) );
+	$id = queued( 1 );
+	T::$http = array( claude( '{"seo_title":"Auto","page_title":"Changed H1"}' ) );
+	Queue::process( 1 );
+	T::ok( '' !== get_post_meta( 1, '_seo_title' ), 'meta applied' );
+	T::same( 'Title 1', T::$posts[1]['post_title'], 'page title not touched' );
+	T::same( 'pending', row_status( $id ), 'waits for review' );
+};
+
+foreach ( $tests as $name => $test ) {
+	T::$name = $name;
+	T::reset();
+	try {
+		$test();
+		T::same( 0, count( T::$http ), 'unused HTTP responses' );
+	} catch ( Throwable $e ) {
+		T::$fail++;
+		echo 'ERROR ' . $name . ': ' . $e->getMessage() . ' (' . basename( $e->getFile() ) . ':' . $e->getLine() . ")\n";
+	}
+}
+echo count( $tests ) . ' tests, ' . T::$pass . ' checks passed, ' . T::$fail . " failed\n";
+exit( T::$fail ? 1 : 0 );

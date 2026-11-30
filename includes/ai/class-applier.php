@@ -17,9 +17,9 @@ final class Applier {
 	/** True while the agent itself is saving, so hooks can ignore it. */
 	public static $busy = false;
 
-	/** Keys that change visitor-facing page text (never auto-applied in "SEO fields" mode). */
+	/** Keys that change visitor-facing page text, FAQ included (never auto-applied in "SEO fields" mode). */
 	public static function is_content_key( $key ) {
-		return 0 === strpos( $key, 'post:' );
+		return 0 === strpos( $key, 'post:' ) || 0 === strpos( $key, 'faq:' );
 	}
 
 	/** Allowed write targets. */
@@ -78,7 +78,7 @@ final class Applier {
 						$content = rtrim( $content ) . "\n\n<!-- wp:seo-suite/faq-block " . $json . ' /-->';
 					}
 				}
-				$result = wp_update_post( wp_slash( array( 'ID' => (int) $post_id, 'post_content' => $content ) ), true );
+				$result = self::save_content( $post_id, $content );
 				break;
 			case 'post':
 				if ( 'post_title' === $name ) {
@@ -98,30 +98,133 @@ final class Applier {
 		return is_wp_error( $result ) ? $result : true;
 	}
 
+	/**
+	 * Save page content that only gained text this class has already escaped.
+	 * WordPress filters HTML on save when nobody privileged is logged in (WP-Cron),
+	 * which would strip embeds and scripts elsewhere on the page, so it is paused here.
+	 */
+	private static function save_content( $post_id, $content ) {
+		$filtered = false !== has_filter( 'content_save_pre', 'wp_filter_post_kses' );
+		if ( $filtered ) {
+			kses_remove_filters();
+		}
+		$result = wp_update_post( wp_slash( array( 'ID' => (int) $post_id, 'post_content' => $content ) ), true );
+		if ( $filtered ) {
+			kses_init_filters();
+		}
+		return $result;
+	}
+
+	private static function unquote( $value ) {
+		$q = substr( $value, 0, 1 );
+		return ( '"' === $q || "'" === $q ) ? substr( $value, 1, -1 ) : $value;
+	}
+
+	/**
+	 * Change the alt text of the images of one attachment inside post HTML.
+	 * Only images whose alt is one of $from are touched, so a hand-written alt stays.
+	 *
+	 * @param string   $html  Post content.
+	 * @param int      $att   Attachment ID.
+	 * @param string[] $from  Alt texts that may be replaced ('' also means no alt attribute).
+	 * @param string   $to    New alt text.
+	 * @param int      $count Number of images changed.
+	 * @return string
+	 */
+	public static function replace_alt( $html, $att, array $from, $to, &$count = 0 ) {
+		$count = 0;
+		$from  = array_map( 'trim', array_map( 'strval', $from ) );
+		$to    = (string) $to;
+		$out   = preg_replace_callback(
+			'/<img\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>/i',
+			static function ( $m ) use ( $att, $from, $to, &$count ) {
+				$tag   = $m[0];
+				$class = '';
+				$alt   = null;
+				preg_match_all( '/\s([a-z_:@][^\s=>\/"\']*)(?:\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>"\']+))?/i', $tag, $attrs, PREG_SET_ORDER | PREG_OFFSET_CAPTURE );
+				foreach ( $attrs as $a ) {
+					$name = strtolower( $a[1][0] );
+					if ( 'class' === $name ) {
+						$class = self::unquote( $a[2][0] ?? '' );
+					} elseif ( 'alt' === $name && null === $alt ) {
+						$alt = $a;
+					}
+				}
+				$classes = preg_split( '/\s+/', trim( $class ) );
+				// A cover block also keeps its alt in the block comment, so it can't be changed here.
+				if ( ! in_array( 'wp-image-' . (int) $att, $classes, true ) || in_array( 'wp-block-cover__image-background', $classes, true ) ) {
+					return $tag;
+				}
+				$now = $alt ? trim( html_entity_decode( self::unquote( $alt[2][0] ?? '' ), ENT_QUOTES, 'UTF-8' ) ) : '';
+				if ( ! in_array( $now, $from, true ) || $now === $to ) {
+					return $tag;
+				}
+				$count++;
+				$attr = ' alt="' . esc_attr( $to ) . '"';
+				if ( $alt ) {
+					return substr_replace( $tag, $attr, $alt[0][1], strlen( $alt[0][0] ) );
+				}
+				return substr( $tag, 0, 4 ) . $attr . substr( $tag, 4 );
+			},
+			(string) $html
+		);
+		return null === $out ? (string) $html : $out;
+	}
+
+	/**
+	 * Copy alt changes into the page, saving it once.
+	 *
+	 * @param int   $post_id Post ID.
+	 * @param array $changes Attachment ID => array( from[], to ).
+	 * @return array Attachment ID => number of images changed.
+	 */
+	private static function sync_alts( $post_id, array $changes ) {
+		$post = get_post( $post_id );
+		if ( ! $changes || ! $post ) {
+			return array();
+		}
+		$content = (string) $post->post_content;
+		$counts  = array();
+		foreach ( $changes as $att => $change ) {
+			$n       = 0;
+			$content = self::replace_alt( $content, $att, $change[0], $change[1], $n );
+			if ( $n ) {
+				$counts[ $att ] = $n;
+			}
+		}
+		if ( ! $counts ) {
+			return array();
+		}
+		self::$busy = true;
+		$result     = self::save_content( $post_id, $content );
+		self::$busy = false;
+		return is_wp_error( $result ) ? array() : $counts;
+	}
+
 	private static function refresh( $post_id ) {
 		Builder::build_post( $post_id );
 		do_action( 'seo_suite_content_changed', $post_id );
 	}
 
 	/** Row status from its items. */
-	private static function final_status( array $items, $fallback = 'pending' ) {
+	private static function final_status( array $items ) {
 		$applied = 0;
 		$pending = 0;
 		foreach ( $items as $i ) {
 			if ( 'applied' === $i['status'] ) {
 				$applied++;
-			} elseif ( 'pending' === $i['status'] ) {
+			} elseif ( in_array( $i['status'], array( 'pending', 'stale' ), true ) ) {
 				$pending++;
 			}
 		}
 		if ( $pending ) {
-			return $applied ? 'pending' : $fallback;
+			return 'pending';
 		}
 		return $applied ? 'applied' : 'rejected';
 	}
 
 	/**
-	 * Apply pending items.
+	 * Apply pending items. With $force and no keys, only the items that were held back as stale.
 	 *
 	 * @param int        $id      Proposal ID.
 	 * @param string[]|null $keys Only these keys (null = all).
@@ -146,8 +249,15 @@ final class Applier {
 		$items   = $row['payload']['items'] ?? array();
 		$applied = 0;
 		$errors  = array();
+		$alts    = array();
+		$before  = self::current( 'post:post_content', $post_id );
+		if ( $force ) {
+			$open = null === $keys ? array( 'stale' ) : array( 'pending', 'stale' );
+		} else {
+			$open = array( 'pending' );
+		}
 		foreach ( $items as $n => $item ) {
-			if ( 'pending' !== $item['status'] || ( null !== $keys && ! in_array( $item['key'], (array) $keys, true ) ) ) {
+			if ( ! in_array( $item['status'], $open, true ) || ( null !== $keys && ! in_array( $item['key'], (array) $keys, true ) ) ) {
 				continue;
 			}
 			if ( ! self::valid_key( $item['key'] ) ) {
@@ -158,9 +268,14 @@ final class Applier {
 			if ( isset( $edits[ $item['key'] ] ) ) {
 				$items[ $n ]['new'] = $new;
 			}
-			if ( ! $force && self::current( $item['key'], $post_id ) !== $item['old'] ) {
-				$items[ $n ]['status'] = 'stale';
-				continue;
+			$current = self::current( $item['key'], $post_id );
+			if ( $current !== $item['old'] ) {
+				if ( ! $force ) {
+					$items[ $n ]['status'] = 'stale';
+					continue;
+				}
+				// Revert must bring back what is being overwritten now.
+				$items[ $n ]['old'] = $current;
 			}
 			$done = self::write( $item['key'], $post_id, $new );
 			if ( is_wp_error( $done ) ) {
@@ -168,8 +283,27 @@ final class Applier {
 				$errors[]              = $done->get_error_message();
 				continue;
 			}
+			$stored                = self::current( $item['key'], $post_id );
 			$items[ $n ]['status'] = 'applied';
+			$items[ $n ]['hash']   = md5( $stored );
+			if ( 0 === strpos( $item['key'], 'alt:' ) ) {
+				$alts[ (int) substr( $item['key'], 4 ) ] = array( array( '', $current ), $stored );
+			}
 			$applied++;
+		}
+
+		$synced = self::sync_alts( $post_id, $alts );
+		foreach ( $items as $n => $item ) {
+			if ( 0 === strpos( $item['key'], 'alt:' ) && isset( $synced[ (int) substr( $item['key'], 4 ) ] ) ) {
+				$items[ $n ]['in_content'] = $synced[ (int) substr( $item['key'], 4 ) ];
+			}
+			// Our own later changes to the page (FAQ, alt text) must not look like a human edit.
+			if ( 'post:post_content' === $item['key'] && 'applied' === $item['status'] && isset( $item['hash'] ) ) {
+				$this_run = 'applied' !== ( $row['payload']['items'][ $n ]['status'] ?? '' );
+				if ( $this_run || md5( $before ) === $item['hash'] ) {
+					$items[ $n ]['hash'] = md5( self::current( 'post:post_content', $post_id ) );
+				}
+			}
 		}
 
 		if ( $applied ) {
@@ -181,7 +315,7 @@ final class Applier {
 			array(
 				'payload'    => array_merge( $row['payload'], array( 'items' => $items ) ),
 				'status'     => $status,
-				'applied_at' => $applied ? gmdate( 'Y-m-d H:i:s' ) : null,
+				'applied_at' => $applied ? gmdate( 'Y-m-d H:i:s' ) : ( $row['applied_at'] ?? null ),
 				'note'       => $errors ? implode( ' ', array_slice( $errors, 0, 2 ) ) : $row['note'],
 			)
 		);
@@ -202,7 +336,7 @@ final class Applier {
 		}
 		$items = $row['payload']['items'] ?? array();
 		foreach ( $items as $n => $item ) {
-			if ( 'pending' === $item['status'] && ( null === $keys || in_array( $item['key'], (array) $keys, true ) ) ) {
+			if ( in_array( $item['status'], array( 'pending', 'stale' ), true ) && ( null === $keys || in_array( $item['key'], (array) $keys, true ) ) ) {
 				$items[ $n ]['status'] = 'rejected';
 			}
 		}
@@ -223,20 +357,27 @@ final class Applier {
 		}
 		$items    = $row['payload']['items'] ?? array();
 		$reverted = 0;
+		$alts     = array();
 		foreach ( $items as $n => $item ) {
 			if ( 'applied' !== $item['status'] || ! self::valid_key( $item['key'] ) ) {
 				continue;
 			}
-			if ( ! $force && 'faq:append' !== $item['key'] && self::current( $item['key'], $post_id ) !== $item['new'] ) {
-				$items[ $n ]['status'] = 'stale';
+			$current = self::current( $item['key'], $post_id );
+			$ours    = isset( $item['hash'] ) ? md5( $current ) === $item['hash'] : $current === $item['new'];
+			if ( ! $force && 'faq:append' !== $item['key'] && ! $ours ) {
+				$items[ $n ]['status'] = 'kept';
 				continue;
 			}
 			$done = self::write( $item['key'], $post_id, $item['old'] );
 			if ( ! is_wp_error( $done ) ) {
 				$items[ $n ]['status'] = 'reverted';
+				if ( ! empty( $item['in_content'] ) ) {
+					$alts[ (int) substr( $item['key'], 4 ) ] = array( array( $current ), $item['old'] );
+				}
 				$reverted++;
 			}
 		}
+		self::sync_alts( $post_id, $alts );
 		if ( $reverted ) {
 			self::refresh( $post_id );
 		}

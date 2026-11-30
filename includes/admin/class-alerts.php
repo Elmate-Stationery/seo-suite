@@ -16,7 +16,9 @@ final class Alerts {
 
 	/** Cheap count for the menu badge (no database table scans). */
 	public static function badge_count() {
-		return '0' === (string) get_option( 'blog_public' ) ? 1 : 0;
+		$count = '0' === (string) get_option( 'blog_public' ) ? 1 : 0;
+		$pause = \SEO_Suite\AI\Queue::paused();
+		return $count + ( $pause && $pause['manual'] ? 1 : 0 );
 	}
 
 	/**
@@ -32,6 +34,17 @@ final class Alerts {
 				'message'      => __( 'Your site asks search engines not to index it. Visitors from search will not find you until this is changed.', 'seo-suite' ),
 				'action_label' => __( 'Open Reading settings', 'seo-suite' ),
 				'action_url'   => admin_url( 'options-reading.php' ),
+			);
+		}
+
+		$pause = \SEO_Suite\AI\Queue::paused();
+		if ( $pause ) {
+			$alerts[] = array(
+				'level'        => $pause['manual'] ? 'error' : 'warning',
+				'title'        => __( 'The AI Agent queue is paused', 'seo-suite' ),
+				'message'      => $pause['message'] . ' ' . ( $pause['manual'] ? __( 'Pages stay in the queue until this is fixed.', 'seo-suite' ) : __( 'It will be tried again automatically.', 'seo-suite' ) ),
+				'action_label' => __( 'Open AI Agent', 'seo-suite' ),
+				'action_url'   => Menu::url( 'ai-agent' ),
 			);
 		}
 

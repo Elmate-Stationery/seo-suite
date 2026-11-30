@@ -109,7 +109,7 @@ final class Settings {
 			self::f( 'automation', 'auto_on_publish', 'toggle', __( 'Queue new content when it is published', 'seo-suite' ) ),
 			self::f( 'automation', 'auto_scan', 'toggle', __( 'Scan the whole site regularly for weak SEO', 'seo-suite' ), __( 'Finds existing content that needs work and adds it to the queue (a full pass at most once a week).', 'seo-suite' ) ),
 			self::f( 'automation', 'batch_size', 'number', __( 'Pages per background run', 'seo-suite' ), '', array( 'min' => 1, 'max' => 10 ) ),
-			self::f( 'automation', 'daily_limit', 'number', __( 'Daily AI request limit', 'seo-suite' ), __( 'Hard stop to control cost. 0 = no limit. Each page uses one request.', 'seo-suite' ), array( 'min' => 0, 'max' => 5000 ) ),
+			self::f( 'automation', 'daily_limit', 'number', __( 'Daily AI request limit', 'seo-suite' ), __( 'Hard stop to control cost. 0 = no limit. Each page uses one request, or two or three when an answer has to be repeated.', 'seo-suite' ), array( 'min' => 0, 'max' => 5000 ) ),
 
 			self::f( 'scope', 'overwrite', 'select', __( 'Existing SEO text', 'seo-suite' ), '', array( 'options' => array( 'empty_only' => __( 'Only fill empty fields', 'seo-suite' ), 'improve' => __( 'Fill empty fields and fix ones that are too short / too long', 'seo-suite' ), 'always' => __( 'Rewrite everything', 'seo-suite' ) ) ) ),
 			self::f( 'scope', 'f_seo_title', 'toggle', __( 'SEO title', 'seo-suite' ) ),
@@ -150,7 +150,7 @@ final class Settings {
 
 	public static function groups() {
 		return array(
-			'connection' => array( __( 'Connection', 'seo-suite' ), __( 'Choose Claude or ChatGPT. Keys are stored encrypted and are never included in settings exports.', 'seo-suite' ) ),
+			'connection' => array( __( 'Connection', 'seo-suite' ), __( 'Choose an AI provider. Keys are stored encrypted and are never included in settings exports.', 'seo-suite' ) ),
 			'automation' => array( __( 'Automation', 'seo-suite' ), '' ),
 			'scope'      => array( __( 'What the agent may change', 'seo-suite' ), '' ),
 			'voice'      => array( __( 'Brand and language', 'seo-suite' ), '' ),
@@ -184,6 +184,13 @@ final class Settings {
 
 	public static function is_configured() {
 		return Secrets::has( (string) self::get( 'provider' ) );
+	}
+
+	/** Whether the selected provider has a capability (web, vision). */
+	public static function supports( $cap ) {
+		$all = self::providers();
+		$id  = (string) self::get( 'provider' );
+		return ! empty( $all[ $id ][ $cap ] );
 	}
 
 	/** Post types the agent may touch (intersection with public post types). */

@@ -31,7 +31,7 @@ final class Provider_Compat extends Provider {
 	public function complete( $system, $user, array $opts = array() ) {
 		$payload = array(
 			'model'      => $this->model,
-			'max_tokens' => isset( $opts['max_tokens'] ) ? (int) $opts['max_tokens'] : 2000,
+			'max_tokens' => $this->output_limit( $opts ),
 			'messages'   => array(
 				array( 'role' => 'system', 'content' => (string) $system ),
 				array( 'role' => 'user', 'content' => (string) $user ),
@@ -53,16 +53,18 @@ final class Provider_Compat extends Provider {
 		}
 		$choice = isset( $body['choices'][0] ) ? $body['choices'][0] : array();
 		$text   = isset( $choice['message']['content'] ) && is_string( $choice['message']['content'] ) ? $choice['message']['content'] : '';
+		$tin  = isset( $body['usage']['prompt_tokens'] ) ? (int) $body['usage']['prompt_tokens'] : 0;
+		$tout = isset( $body['usage']['completion_tokens'] ) ? (int) $body['usage']['completion_tokens'] : 0;
 		if ( isset( $choice['finish_reason'] ) && 'length' === $choice['finish_reason'] ) {
-			return new \WP_Error( 'seo_suite_ai_truncated', __( 'The AI answer was cut off. Try again or use a shorter page.', 'seo-suite' ) );
+			return self::truncated( $tin, $tout );
 		}
 		if ( '' === trim( $text ) ) {
-			return new \WP_Error( 'seo_suite_ai_empty', __( 'The AI service returned no text.', 'seo-suite' ) );
+			return self::no_text( $tin, $tout );
 		}
 		return array(
 			'text'       => $text,
-			'tokens_in'  => isset( $body['usage']['prompt_tokens'] ) ? (int) $body['usage']['prompt_tokens'] : 0,
-			'tokens_out' => isset( $body['usage']['completion_tokens'] ) ? (int) $body['usage']['completion_tokens'] : 0,
+			'tokens_in'  => $tin,
+			'tokens_out' => $tout,
 		);
 	}
 }

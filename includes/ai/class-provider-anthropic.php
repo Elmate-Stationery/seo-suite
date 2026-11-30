@@ -21,16 +21,20 @@ final class Provider_Anthropic extends Provider {
 
 	public function complete( $system, $user, array $opts = array() ) {
 		$content = array();
-		if ( ! empty( $opts['images'] ) ) {
-			foreach ( (array) $opts['images'] as $url ) {
+		foreach ( self::images( $opts ) as $img ) {
+			if ( $img['id'] ) {
 				$content[] = array(
-					'type'   => 'image',
-					'source' => array(
-						'type' => 'url',
-						'url'  => (string) $url,
-					),
+					'type' => 'text',
+					'text' => 'Image ID ' . $img['id'] . ':',
 				);
 			}
+			$content[] = array(
+				'type'   => 'image',
+				'source' => array(
+					'type' => 'url',
+					'url'  => $img['url'],
+				),
+			);
 		}
 		$content[] = array(
 			'type' => 'text',
@@ -39,7 +43,7 @@ final class Provider_Anthropic extends Provider {
 
 		$payload = array(
 			'model'      => $this->model,
-			'max_tokens' => isset( $opts['max_tokens'] ) ? (int) $opts['max_tokens'] : 2000,
+			'max_tokens' => $this->output_limit( $opts ),
 			'system'     => (string) $system,
 			'messages'   => array(
 				array(
@@ -77,16 +81,22 @@ final class Provider_Anthropic extends Provider {
 				$text .= $block['text'];
 			}
 		}
-		if ( isset( $body['stop_reason'] ) && 'max_tokens' === $body['stop_reason'] ) {
-			return new \WP_Error( 'seo_suite_ai_truncated', __( 'The AI answer was cut off. Try again or use a shorter page.', 'seo-suite' ) );
+		$tin  = isset( $body['usage']['input_tokens'] ) ? (int) $body['usage']['input_tokens'] : 0;
+		$tout = isset( $body['usage']['output_tokens'] ) ? (int) $body['usage']['output_tokens'] : 0;
+		$stop = isset( $body['stop_reason'] ) ? $body['stop_reason'] : '';
+		if ( 'refusal' === $stop ) {
+			return self::refused( $tin, $tout );
+		}
+		if ( 'max_tokens' === $stop ) {
+			return self::truncated( $tin, $tout );
 		}
 		if ( '' === trim( $text ) ) {
-			return new \WP_Error( 'seo_suite_ai_empty', __( 'The AI service returned no text.', 'seo-suite' ) );
+			return self::no_text( $tin, $tout );
 		}
 		return array(
 			'text'       => $text,
-			'tokens_in'  => isset( $body['usage']['input_tokens'] ) ? (int) $body['usage']['input_tokens'] : 0,
-			'tokens_out' => isset( $body['usage']['output_tokens'] ) ? (int) $body['usage']['output_tokens'] : 0,
+			'tokens_in'  => $tin,
+			'tokens_out' => $tout,
 		);
 	}
 }

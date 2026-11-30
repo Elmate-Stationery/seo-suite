@@ -21,13 +21,17 @@ final class Provider_Openai extends Provider {
 
 	public function complete( $system, $user, array $opts = array() ) {
 		$parts = array();
-		if ( ! empty( $opts['images'] ) ) {
-			foreach ( (array) $opts['images'] as $url ) {
+		foreach ( self::images( $opts ) as $img ) {
+			if ( $img['id'] ) {
 				$parts[] = array(
-					'type'      => 'input_image',
-					'image_url' => (string) $url,
+					'type' => 'input_text',
+					'text' => 'Image ID ' . $img['id'] . ':',
 				);
 			}
+			$parts[] = array(
+				'type'      => 'input_image',
+				'image_url' => $img['url'],
+			);
 		}
 		$parts[] = array(
 			'type' => 'input_text',
@@ -43,7 +47,7 @@ final class Provider_Openai extends Provider {
 					'content' => $parts,
 				),
 			),
-			'max_output_tokens' => isset( $opts['max_tokens'] ) ? (int) $opts['max_tokens'] : 2000,
+			'max_output_tokens' => $this->output_limit( $opts ),
 			'store'             => false,
 		);
 		if ( ! empty( $opts['web_search'] ) ) {
@@ -73,16 +77,19 @@ final class Provider_Openai extends Provider {
 				}
 			}
 		}
+		$tin  = isset( $body['usage']['input_tokens'] ) ? (int) $body['usage']['input_tokens'] : 0;
+		$tout = isset( $body['usage']['output_tokens'] ) ? (int) $body['usage']['output_tokens'] : 0;
 		if ( isset( $body['status'] ) && 'incomplete' === $body['status'] ) {
-			return new \WP_Error( 'seo_suite_ai_truncated', __( 'The AI answer was cut off. Try again or use a shorter page.', 'seo-suite' ) );
+			$why = isset( $body['incomplete_details']['reason'] ) ? $body['incomplete_details']['reason'] : '';
+			return 'content_filter' === $why ? self::refused( $tin, $tout ) : self::truncated( $tin, $tout );
 		}
 		if ( '' === trim( $text ) ) {
-			return new \WP_Error( 'seo_suite_ai_empty', __( 'The AI service returned no text.', 'seo-suite' ) );
+			return self::no_text( $tin, $tout );
 		}
 		return array(
 			'text'       => $text,
-			'tokens_in'  => isset( $body['usage']['input_tokens'] ) ? (int) $body['usage']['input_tokens'] : 0,
-			'tokens_out' => isset( $body['usage']['output_tokens'] ) ? (int) $body['usage']['output_tokens'] : 0,
+			'tokens_in'  => $tin,
+			'tokens_out' => $tout,
 		);
 	}
 }

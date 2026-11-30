@@ -27,7 +27,7 @@ final class Metabox {
 
 	public static function render( $post ) {
 		if ( ! Settings::is_configured() ) {
-			echo '<p>' . esc_html__( 'Add an API key to let Claude or ChatGPT suggest your SEO title, description and keyphrase.', 'seo-suite' );
+			echo '<p>' . esc_html__( 'Add an API key to let the AI suggest your SEO title, description and keyphrase.', 'seo-suite' );
 			if ( current_user_can( Capabilities::MANAGE ) ) {
 				echo ' <a href="' . esc_url( Menu::url( 'ai-agent', array( 'tab' => 'settings' ) ) ) . '">' . esc_html__( 'Open AI Agent settings', 'seo-suite' ) . '</a>';
 			}
