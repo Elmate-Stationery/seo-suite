@@ -1,0 +1,477 @@
+/* SEO Suite AI Agent: dashboard, review queue, research, settings and log. No dependencies. */
+( function () {
+	'use strict';
+
+	var api = window.seoSuiteApi;
+	var statusEl = window.seoSuiteSetStatus;
+	if ( ! api ) {
+		return;
+	}
+	var i18n = window.wp && wp.i18n ? wp.i18n : null;
+	var __ = function ( s ) { return i18n ? i18n.__( s, 'seo-suite' ) : s; };
+	var fmt = function ( s ) {
+		var args = Array.prototype.slice.call( arguments, 1 );
+		var n = 0;
+		return __( s ).replace( /%[ds]/g, function () { return args[ n++ ]; } );
+	};
+
+	/* DOM helpers --------------------------------------------------------- */
+
+	function add( el, c ) {
+		if ( c === null || c === undefined || c === false ) {
+			return;
+		}
+		if ( Array.isArray( c ) ) {
+			c.forEach( function ( x ) { add( el, x ); } );
+		} else {
+			el.appendChild( c.nodeType ? c : document.createTextNode( String( c ) ) );
+		}
+	}
+	function h( tag, props ) {
+		var el = document.createElement( tag );
+		props = props || {};
+		Object.keys( props ).forEach( function ( k ) {
+			var v = props[ k ];
+			if ( v === null || v === undefined || v === false ) {
+				return;
+			}
+			if ( k === 'class' ) {
+				el.className = v;
+			} else if ( k === 'text' ) {
+				el.textContent = v;
+			} else if ( k === 'value' ) {
+				el.value = v;
+			} else if ( k.slice( 0, 2 ) === 'on' ) {
+				el.addEventListener( k.slice( 2 ).toLowerCase(), v );
+			} else {
+				el.setAttribute( k, v === true ? '' : v );
+			}
+		} );
+		for ( var i = 2; i < arguments.length; i++ ) {
+			add( el, arguments[ i ] );
+		}
+		return el;
+	}
+	function btn( label, cls, onClick ) {
+		return h( 'button', { type: 'button', 'class': 'seo-button ' + ( cls || 'seo-button--secondary' ), onClick: onClick }, label );
+	}
+	function note( text, kind ) {
+		return h( 'div', { 'class': 'seo-ai-note' + ( kind ? ' seo-ai-note--' + kind : '' ), text: text } );
+	}
+	function card( title, desc ) {
+		return h( 'section', { 'class': 'seo-card' }, h( 'h2', { 'class': 'seo-card__title', text: title } ), desc ? h( 'p', { 'class': 'seo-card__desc', text: desc } ) : null );
+	}
+	function stat( n, l ) {
+		return h( 'div', { 'class': 'seo-ai-stat' }, h( 'span', { 'class': 'seo-ai-stat__n', text: String( n ) } ), h( 'span', { 'class': 'seo-ai-stat__l', text: l } ) );
+	}
+	function busy( b, on ) {
+		if ( b ) {
+			b.disabled = !! on;
+		}
+	}
+	function list( items ) {
+		return h( 'ul', { 'class': 'seo-ai-list' }, items.map( function ( t ) { return h( 'li', { text: t } ); } ) );
+	}
+
+	var rootEl = document.querySelector( '[data-ai-app]' );
+	var cfg = {};
+	if ( rootEl ) {
+		try { cfg = JSON.parse( rootEl.getAttribute( 'data-config' ) || '{}' ); } catch ( e ) { cfg = {}; }
+	}
+
+	/* Dashboard ------------------------------------------------------------ */
+
+	function dashboard() {
+		rootEl.textContent = '';
+		var c = card( __( 'AI SEO Agent' ), __( 'Claude or ChatGPT writes titles, descriptions, keyphrases and image alt text for your pages and products. You decide how much is automatic.' ) );
+		rootEl.appendChild( c );
+		var body = h( 'div' );
+		c.appendChild( body );
+
+		api( 'ai/status' ).then( function ( s ) {
+			var counts = s.counts || {};
+			var n = function ( k ) { return counts[ k ] || 0; };
+
+			if ( ! s.configured ) {
+				body.appendChild( note( __( 'Add an API key to get started.' ) ) );
+				body.appendChild( h( 'p', null, h( 'a', { 'class': 'seo-button seo-button--primary', href: cfg.settingsUrl, text: __( 'Open settings' ) } ) ) );
+				return;
+			}
+			body.appendChild( h( 'p', null, h( 'span', { 'class': 'seo-pill seo-pill--on', text: __( 'Connected' ) } ), ' ' + s.provider + ' / ' + s.model ) );
+			if ( s.enabled && s.cron_off ) {
+				body.appendChild( note( __( 'WP-Cron is disabled on this site (DISABLE_WP_CRON). Background runs need a real server cron job calling wp-cron.php. You can still use "Process queue now".' ) ) );
+			}
+			var auto = s.enabled ? __( 'On' ) : __( 'Off' );
+			var next = s.next_run ? new Date( s.next_run * 1000 ).toLocaleString() : '-';
+			body.appendChild( h( 'div', { 'class': 'seo-ai-grid' },
+				stat( n( 'queued' ) + n( 'running' ), __( 'Waiting in queue' ) ),
+				stat( n( 'pending' ), __( 'Ready for your review' ) ),
+				stat( n( 'applied' ), __( 'Applied' ) ),
+				stat( n( 'failed' ), __( 'Failed' ) ),
+				stat( s.usage + ( s.limit ? ' / ' + s.limit : '' ), __( 'AI requests today' ) ),
+				stat( ( s.tokens.in + s.tokens.out ).toLocaleString(), __( 'Tokens today' ) )
+			) );
+			body.appendChild( h( 'p', { 'class': 'seo-card__desc', text: fmt( 'Background automation: %s. Next run: %s. Mode: %s.', auto, next, s.mode ) } ) );
+
+			var msg = h( 'span', { 'class': 'seo-form__status', role: 'status', 'aria-live': 'polite' } );
+			var bar = h( 'span' );
+			var barWrap = h( 'div', { 'class': 'seo-ai-bar', hidden: true }, bar );
+			var stop = { stop: false };
+
+			var scanBtn = btn( __( 'Find pages that need SEO work' ), 'seo-button--secondary', function () {
+				busy( scanBtn, true );
+				var total = 0, queued = 0;
+				var step = function ( reset ) {
+					return api( 'ai/scan', 'POST', { reset: !! reset } ).then( function ( r ) {
+						total += r.scanned; queued += r.queued;
+						msg.textContent = fmt( 'Checked %d pages, added %d to the queue…', total, queued );
+						return r.done ? r : step( false );
+					} );
+				};
+				step( true ).then( function () {
+					statusEl( msg, fmt( 'Done. Checked %d pages, added %d to the queue.', total, queued ), 'ok' );
+				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } ).then( function () { busy( scanBtn, false ); } );
+			} );
+
+			var runBtn = btn( __( 'Process queue now' ), 'seo-button--primary', function () {
+				busy( runBtn, true ); stop.stop = false; stopBtn.hidden = false; barWrap.hidden = false;
+				var done = 0, failed = 0, first = null;
+				var step = function () {
+					if ( stop.stop ) { return Promise.resolve( { stopped: true } ); }
+					return api( 'ai/queue/run', 'POST', {} ).then( function ( r ) {
+						done += r.done; failed += r.failed;
+						if ( first === null ) { first = r.remaining + r.done + r.failed; }
+						bar.style.width = Math.min( 100, first ? ( ( done + failed ) / first ) * 100 : 100 ) + '%';
+						msg.textContent = fmt( 'Processed %d (failed %d). %d left…', done + failed, failed, r.remaining );
+						if ( r.limit ) { return { limit: true, error: r.error }; }
+						if ( r.remaining > 0 && r.done + r.failed > 0 ) { return step(); }
+						return r;
+					} );
+				};
+				step().then( function ( r ) {
+					var text = r.limit ? r.error : ( r.stopped ? __( 'Stopped.' ) : fmt( 'Done. Processed %d, failed %d.', done, failed ) );
+					statusEl( msg, text, r.limit || failed ? 'error' : 'ok' );
+				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } ).then( function () {
+					busy( runBtn, false ); stopBtn.hidden = true;
+				} );
+			} );
+			var stopBtn = btn( __( 'Stop' ), 'seo-button--secondary', function () { stop.stop = true; } );
+			stopBtn.hidden = true;
+
+			var safeBtn = btn( __( 'Apply all pending SEO fields' ), 'seo-button--secondary', function () {
+				if ( ! window.confirm( __( 'Apply every pending title, description, keyphrase and alt text suggestion? Page text changes stay in the queue. You can revert each page later.' ) ) ) { return; }
+				busy( safeBtn, true );
+				api( 'ai/apply-safe', 'POST', {} ).then( function ( r ) {
+					statusEl( msg, fmt( 'Applied %d changes.', r.applied ), 'ok' );
+				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } ).then( function () { busy( safeBtn, false ); } );
+			} );
+
+			body.appendChild( h( 'div', { 'class': 'seo-ai-row' }, scanBtn, runBtn, stopBtn, safeBtn, h( 'a', { 'class': 'seo-button seo-button--secondary', href: cfg.reviewUrl, text: __( 'Open review queue' ) } ) ) );
+			body.appendChild( barWrap );
+			body.appendChild( h( 'div', { 'class': 'seo-ai-row' }, msg ) );
+			body.appendChild( h( 'p', { 'class': 'seo-card__desc', text: __( 'Tip: in Posts, Pages or Products you can tick items and choose "Optimize SEO with AI" from Bulk actions.' ) } ) );
+		} ).catch( function ( e ) { body.appendChild( note( e.message, 'error' ) ); } );
+	}
+
+	/* Review queue --------------------------------------------------------- */
+
+	var WARN = {
+		shortened: 'Shortened to fit',
+		'long': 'Long in search results',
+		'short': 'Short for a snippet',
+		not_in_text: 'Keyphrase not found in the page text',
+		much_shorter: 'Much shorter than the current text'
+	};
+	var STATE_LABEL = { applied: 'Applied', rejected: 'Rejected', stale: 'Changed since the suggestion, not applied', reverted: 'Reverted', failed: 'Failed' };
+
+	var review = { status: 'pending', page: 1 };
+
+	function reviewTab() {
+		rootEl.textContent = '';
+		var c = card( __( 'Review queue' ), __( 'Check what the AI suggests. Edit any text before applying. Applied changes can be reverted.' ) );
+		rootEl.appendChild( c );
+		var sel = h( 'select', { 'class': 'seo-input seo-input--short', onChange: function () { review.status = sel.value; review.page = 1; loadList(); } } );
+		[ [ 'pending', 'Ready for review' ], [ 'applied', 'Applied' ], [ 'queued', 'Waiting in queue' ], [ 'failed', 'Failed / skipped / rejected' ], [ 'all', 'All' ] ].forEach( function ( o ) {
+			var opt = h( 'option', { value: o[ 0 ], text: __( o[ 1 ] ) } );
+			if ( o[ 0 ] === review.status ) { opt.selected = true; }
+			sel.appendChild( opt );
+		} );
+		c.appendChild( h( 'div', { 'class': 'seo-ai-row' }, sel ) );
+		var listEl = h( 'div' );
+		var pager = h( 'div', { 'class': 'seo-pager' } );
+		c.appendChild( listEl );
+		c.appendChild( pager );
+
+		function loadList() {
+			listEl.textContent = __( 'Loading…' );
+			api( 'ai/proposals?status=' + encodeURIComponent( review.status ) + '&page=' + review.page ).then( function ( d ) {
+				listEl.textContent = '';
+				if ( ! d.items.length ) {
+					listEl.appendChild( h( 'p', { 'class': 'seo-card__desc', text: __( 'Nothing here.' ) } ) );
+				}
+				d.items.forEach( function ( p ) { listEl.appendChild( proposalCard( p ) ); } );
+				pager.textContent = '';
+				if ( d.pages > 1 ) {
+					pager.appendChild( btn( '‹', 'seo-button--secondary', function () { review.page = Math.max( 1, review.page - 1 ); loadList(); } ) );
+					pager.appendChild( h( 'span', { text: review.page + ' / ' + d.pages + ' · ' + d.total } ) );
+					pager.appendChild( btn( '›', 'seo-button--secondary', function () { review.page = Math.min( d.pages, review.page + 1 ); loadList(); } ) );
+				}
+			} ).catch( function ( e ) { listEl.textContent = ''; listEl.appendChild( note( e.message, 'error' ) ); } );
+		}
+		loadList();
+	}
+
+	function proposalCard( p ) {
+		var wrap = h( 'article', { 'class': 'seo-ai-prop' } );
+		function draw( p ) {
+			wrap.textContent = '';
+			var pills = h( 'span' );
+			pills.appendChild( h( 'span', { 'class': 'seo-pill', text: p.type || '-' } ) );
+			pills.appendChild( document.createTextNode( ' ' ) );
+			pills.appendChild( h( 'span', { 'class': 'seo-pill ' + ( p.status === 'applied' ? 'seo-pill--on' : 'seo-pill--off' ), text: p.status } ) );
+			wrap.appendChild( h( 'div', { 'class': 'seo-ai-prop__head' },
+				h( 'div', null,
+					h( 'a', { 'class': 'seo-ai-prop__title', href: p.edit || p.url || '#', text: p.title } ),
+					h( 'div', { 'class': 'seo-ai-prop__meta', text: ( p.created_at || '' ) + ' UTC' + ( p.model ? ' · ' + p.model : '' ) + ( p.tokens ? ' · ' + p.tokens + ' tokens' : '' ) } )
+				), pills ) );
+			if ( p.rationale ) { wrap.appendChild( h( 'p', { 'class': 'seo-ai-prop__meta', text: p.rationale } ) ); }
+			if ( p.note ) { wrap.appendChild( h( 'p', { 'class': 'seo-ai-prop__meta', text: p.note } ) ); }
+
+			var fields = [];
+			( p.items || [] ).forEach( function ( it ) {
+				var pending = it.status === 'pending';
+				var long = it.key === 'post:post_content' || it.new.length > 90;
+				var input = long ? h( 'textarea', { rows: it.key === 'post:post_content' ? 8 : 3, disabled: ! pending, value: it.new } ) : h( 'input', { type: 'text', disabled: ! pending, value: it.new } );
+				var cb = h( 'input', { type: 'checkbox', checked: pending && it.key.indexOf( 'post:' ) !== 0, disabled: ! pending } );
+				if ( pending ) { fields.push( { key: it.key, cb: cb, input: input, item: it } ); }
+				var row = h( 'div', { 'class': 'seo-ai-item' }, cb, h( 'div', null,
+					h( 'div', { 'class': 'seo-ai-item__label', text: it.label } ),
+					it.old ? h( 'div', { 'class': 'seo-ai-old' }, __( 'Now: ' ), it.key === 'post:post_content' ? fmt( '%d characters', it.old.length ) : it.old ) : h( 'div', { 'class': 'seo-ai-old', text: __( 'Now: (empty)' ) } ),
+					input,
+					it.preview ? h( 'div', { 'class': 'seo-ai-old', text: __( 'In search results: ' ) + it.preview } ) : null,
+					( it.warn || [] ).map( function ( w ) { return h( 'span', { 'class': 'seo-ai-warn', text: __( WARN[ w ] || w ) } ); } ),
+					pending ? null : h( 'div', { 'class': 'seo-ai-done', text: __( STATE_LABEL[ it.status ] || it.status ) } )
+				) );
+				wrap.appendChild( row );
+			} );
+
+			var msg = h( 'span', { 'class': 'seo-form__status', role: 'status', 'aria-live': 'polite' } );
+			var actions = h( 'div', { 'class': 'seo-ai-actions' } );
+			function post( path, body, label ) {
+				statusEl( msg, label || __( 'Saving…' ) );
+				return api( path, 'POST', body ).then( function ( r ) {
+					if ( r.proposal ) {
+						draw( r.proposal );
+					}
+					return r;
+				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } );
+			}
+			var hasPending = fields.length > 0;
+			var hasStale = ( p.items || [] ).some( function ( i ) { return i.status === 'stale'; } );
+			if ( hasPending ) {
+				actions.appendChild( btn( __( 'Apply selected' ), 'seo-button--primary', function () {
+					var keys = [], edits = {};
+					fields.forEach( function ( f ) {
+						if ( f.cb.checked ) {
+							keys.push( f.key );
+							if ( f.input.value !== f.item.new ) { edits[ f.key ] = f.input.value; }
+						}
+					} );
+					if ( ! keys.length ) { statusEl( msg, __( 'Tick at least one item.' ), 'error' ); return; }
+					post( 'ai/proposals/' + p.id + '/apply', { keys: keys, edits: edits } );
+				} ) );
+				actions.appendChild( btn( __( 'Reject' ), 'seo-button--secondary', function () { post( 'ai/proposals/' + p.id + '/reject', {} ); } ) );
+			}
+			if ( hasStale ) {
+				actions.appendChild( btn( __( 'Apply anyway' ), 'seo-button--secondary', function () {
+					if ( window.confirm( __( 'These values were changed after the AI made its suggestion. Overwrite them?' ) ) ) {
+						post( 'ai/proposals/' + p.id + '/apply', { force: true } );
+					}
+				} ) );
+			}
+			if ( ( p.items || [] ).some( function ( i ) { return i.status === 'applied'; } ) ) {
+				actions.appendChild( btn( __( 'Revert applied changes' ), 'seo-button--secondary', function () {
+					if ( window.confirm( __( 'Put the previous values back?' ) ) ) { post( 'ai/proposals/' + p.id + '/revert', {} ); }
+				} ) );
+			}
+			if ( [ 'failed', 'skipped', 'rejected' ].indexOf( p.status ) !== -1 ) {
+				actions.appendChild( btn( __( 'Try again' ), 'seo-button--secondary', function () {
+					statusEl( msg, __( 'Queued.' ), 'ok' );
+					api( 'ai/proposals/' + p.id + '/requeue', 'POST', {} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } );
+				} ) );
+			}
+			actions.appendChild( msg );
+			wrap.appendChild( actions );
+		}
+		draw( p );
+		return wrap;
+	}
+
+	/* Research ------------------------------------------------------------- */
+
+	function researchTab() {
+		rootEl.textContent = '';
+		var kw = card( __( 'Keyword ideas' ), __( 'Real Google autocomplete queries plus AI analysis (with web search when enabled). There is no search-volume data here; difficulty is an estimate.' ) );
+		var seed = h( 'input', { type: 'text', 'class': 'seo-input', placeholder: __( 'Topic or keyword, e.g. leather wallets' ) } );
+		var lang = h( 'input', { type: 'text', 'class': 'seo-input seo-input--short', placeholder: __( 'Language (optional)' ) } );
+		var country = h( 'input', { type: 'text', 'class': 'seo-input seo-input--short', placeholder: __( 'Country (optional)' ) } );
+		var kmsg = h( 'span', { 'class': 'seo-form__status', role: 'status', 'aria-live': 'polite' } );
+		var kout = h( 'div' );
+		var kbtn = btn( __( 'Research keywords' ), 'seo-button--primary', function () {
+			busy( kbtn, true ); kout.textContent = ''; statusEl( kmsg, __( 'Researching… this can take up to a minute.' ) );
+			api( 'ai/research/keywords', 'POST', { seed: seed.value, language: lang.value, country: country.value } ).then( function ( r ) {
+				statusEl( kmsg, '', 'ok' );
+				renderKeywords( kout, r );
+			} ).catch( function ( e ) { statusEl( kmsg, e.message, 'error' ); } ).then( function () { busy( kbtn, false ); } );
+		} );
+		kw.appendChild( h( 'div', { 'class': 'seo-ai-row' }, seed, lang, country, kbtn, kmsg ) );
+		kw.appendChild( kout );
+		rootEl.appendChild( kw );
+
+		var cp = card( __( 'Competitor analysis' ), __( 'Reads up to three competitor pages (title, description, headings, length, schema) and compares them with your page.' ) );
+		var page = h( 'select', { 'class': 'seo-input' }, h( 'option', { value: '0', text: __( '(no page of mine)' ) } ) );
+		( cfg.pages || [] ).forEach( function ( p ) { page.appendChild( h( 'option', { value: String( p.id ), text: p.title + ' (#' + p.id + ')' } ) ); } );
+		var ck = h( 'input', { type: 'text', 'class': 'seo-input', placeholder: __( 'Target keyword' ) } );
+		var urls = h( 'textarea', { 'class': 'seo-input', rows: 3, placeholder: __( 'Competitor URLs, one per line (leave empty to let the AI find them)' ) } );
+		var cmsg = h( 'span', { 'class': 'seo-form__status', role: 'status', 'aria-live': 'polite' } );
+		var cout = h( 'div' );
+		var cbtn = btn( __( 'Analyse competitors' ), 'seo-button--primary', function () {
+			busy( cbtn, true ); cout.textContent = ''; statusEl( cmsg, __( 'Analysing… this can take up to a minute.' ) );
+			api( 'ai/research/competitors', 'POST', { post_id: Number( page.value ), keyword: ck.value, urls: urls.value, auto: ! urls.value.trim() } ).then( function ( r ) {
+				statusEl( cmsg, '', 'ok' );
+				renderCompetitors( cout, r );
+			} ).catch( function ( e ) { statusEl( cmsg, e.message, 'error' ); } ).then( function () { busy( cbtn, false ); } );
+		} );
+		cp.appendChild( h( 'div', { 'class': 'seo-field' }, h( 'label', { 'class': 'seo-field__label', text: __( 'Your page (optional)' ) } ), page ) );
+		cp.appendChild( h( 'div', { 'class': 'seo-field' }, ck ) );
+		cp.appendChild( h( 'div', { 'class': 'seo-field' }, urls ) );
+		cp.appendChild( h( 'div', { 'class': 'seo-ai-row' }, cbtn, cmsg ) );
+		cp.appendChild( cout );
+		rootEl.appendChild( cp );
+	}
+
+	function table( head, rows ) {
+		return h( 'div', { 'class': 'seo-table-wrap' }, h( 'table', { 'class': 'seo-ai-table' },
+			h( 'thead', null, h( 'tr', null, head.map( function ( t ) { return h( 'th', { text: t } ); } ) ) ),
+			h( 'tbody', null, rows.map( function ( r ) { return h( 'tr', null, r.map( function ( c ) { return h( 'td', { text: String( c ) } ); } ) ); } ) )
+		) );
+	}
+	function section( out, title, node ) {
+		out.appendChild( h( 'h3', { 'class': 'seo-ai__h3', text: title } ) );
+		out.appendChild( node );
+	}
+
+	function renderKeywords( out, r ) {
+		if ( ! r.web_search ) { out.appendChild( note( __( 'Web search was off, so "trending" is limited to what the model already knows.' ) ) ); }
+		if ( r.notes ) { out.appendChild( note( r.notes, 'ok' ) ); }
+		if ( r.keywords.length ) {
+			section( out, __( 'Keyword ideas' ), table( [ __( 'Keyword' ), __( 'Intent' ), __( 'Difficulty (estimate)' ), __( 'Why' ), __( 'Content idea' ) ],
+				r.keywords.map( function ( k ) { return [ k.keyword, k.intent, k.difficulty_estimate, k.why, k.content_idea ]; } ) ) );
+		}
+		if ( r.trending.length ) {
+			section( out, __( 'Trending now' ), table( [ __( 'Topic' ), __( 'Why now' ), __( 'Source' ) ], r.trending.map( function ( t ) { return [ t.topic, t.why_now, t.source ]; } ) ) );
+		}
+		if ( r.questions.length ) { section( out, __( 'Questions people ask' ), list( r.questions ) ); }
+		if ( r.suggestions.length ) { section( out, __( 'Google autocomplete (real queries)' ), list( r.suggestions ) ); }
+	}
+
+	function renderCompetitors( out, r ) {
+		if ( r.summary ) { out.appendChild( note( r.summary, 'ok' ) ); }
+		section( out, __( 'Measured data' ), table( [ __( 'Page' ), __( 'Title' ), __( 'Words' ), __( 'H2 headings' ), __( 'Schema types' ) ],
+			( r.own ? [ r.own ] : [] ).concat( r.competitors ).map( function ( p, i ) {
+				var label = r.own && i === 0 ? __( 'Your page' ) : p.url;
+				if ( p.error ) { return [ label, p.error, '', '', '' ]; }
+				return [ label, p.title, p.word_count, ( p.h2 || [] ).length, ( p.schema_types || [] ).join( ', ' ) ];
+			} ) ) );
+		if ( r.gaps.length ) { section( out, __( 'Content gaps' ), table( [ __( 'Topic' ), __( 'Evidence' ) ], r.gaps.map( function ( g ) { return [ g.topic, g.evidence ]; } ) ) ); }
+		if ( r.titles.length ) { section( out, __( 'Title ideas' ), list( r.titles ) ); }
+		if ( r.descriptions.length ) { section( out, __( 'Meta description ideas' ), list( r.descriptions ) ); }
+		if ( r.headings.length ) { section( out, __( 'Headings to add' ), list( r.headings ) ); }
+		if ( r.schema.length ) { section( out, __( 'Schema ideas' ), list( r.schema ) ); }
+		if ( r.word_target ) { out.appendChild( h( 'p', { text: fmt( 'Suggested length: about %d words.', r.word_target ) } ) ); }
+		if ( r.quick_wins.length ) { section( out, __( 'Quick wins' ), list( r.quick_wins ) ); }
+	}
+
+	/* Log ------------------------------------------------------------------ */
+
+	function logTab() {
+		rootEl.textContent = '';
+		var c = card( __( 'Activity log' ), __( 'The last 60 AI requests. Kept for 90 days.' ) );
+		rootEl.appendChild( c );
+		api( 'ai/log' ).then( function ( d ) {
+			if ( ! d.items.length ) { c.appendChild( h( 'p', { text: __( 'No requests yet.' ) } ) ); return; }
+			c.appendChild( table( [ __( 'Time (UTC)' ), __( 'Type' ), __( 'Page' ), __( 'Model' ), __( 'Tokens' ), __( 'Result' ) ],
+				d.items.map( function ( r ) {
+					return [ r.created_at, r.kind, r.post_title || '', r.model || '', ( Number( r.tokens_in ) + Number( r.tokens_out ) ), Number( r.ok ) ? 'OK' : r.error ];
+				} ) ) );
+		} ).catch( function ( e ) { c.appendChild( note( e.message, 'error' ) ); } );
+	}
+
+	/* Settings --------------------------------------------------------------- */
+
+	function settingsTab( form ) {
+		var msg = form.querySelector( '.seo-form__status' );
+		var saveBtn = form.querySelector( 'button[type="submit"]' );
+		var testBtn = form.querySelector( '[data-ai-test]' );
+
+		function collect() {
+			var values = {}, keys = {}, clear = [];
+			Array.prototype.forEach.call( form.elements, function ( el ) {
+				if ( ! el.name ) { return; }
+				var m = /^key_([a-z]+)$/.exec( el.name );
+				if ( m ) { if ( el.value.trim() ) { keys[ m[ 1 ] ] = el.value.trim(); } return; }
+				m = /^clear_([a-z]+)$/.exec( el.name );
+				if ( m ) { if ( el.checked ) { clear.push( m[ 1 ] ); } return; }
+				var val = el.type === 'checkbox' ? el.checked : ( el.type === 'number' ? ( el.value === '' ? '' : Number( el.value ) ) : el.value );
+				m = /^([^\[]+)\[([^\]]+)\]$/.exec( el.name );
+				if ( m ) { values[ m[ 1 ] ] = values[ m[ 1 ] ] || {}; values[ m[ 1 ] ][ m[ 2 ] ] = val; } else { values[ el.name ] = val; }
+			} );
+			if ( clear.length ) { keys.clear = clear; }
+			values.keys = keys;
+			return values;
+		}
+		var sel = form.querySelector( '[name="provider"]' );
+		function showProvider() {
+			Array.prototype.forEach.call( form.querySelectorAll( '[data-ai-provider]' ), function ( b ) {
+				b.hidden = b.getAttribute( 'data-ai-provider' ) !== sel.value;
+			} );
+		}
+		if ( sel ) { sel.addEventListener( 'change', showProvider ); showProvider(); }
+
+		function save() {
+			statusEl( msg, __( 'Saving…' ) );
+			return api( 'ai/settings', 'POST', collect() ).then( function ( r ) {
+				statusEl( msg, __( 'Saved' ), 'ok' );
+				Array.prototype.forEach.call( form.querySelectorAll( 'input[type="password"]' ), function ( i ) { i.value = ''; } );
+				return r;
+			} );
+		}
+		form.addEventListener( 'submit', function ( e ) {
+			e.preventDefault();
+			busy( saveBtn, true );
+			save().then( function () { window.setTimeout( function () { window.location.reload(); }, 600 ); } )
+				.catch( function ( err ) { statusEl( msg, err.message, 'error' ); busy( saveBtn, false ); } );
+		} );
+		testBtn.addEventListener( 'click', function () {
+			busy( testBtn, true );
+			save().then( function () {
+				statusEl( msg, __( 'Testing…' ) );
+				return api( 'ai/test', 'POST', {} );
+			} ).then( function ( r ) {
+				statusEl( msg, fmt( 'Connected to %s (%s).', r.provider, r.model ), 'ok' );
+			} ).catch( function ( err ) { statusEl( msg, err.message, 'error' ); } ).then( function () { busy( testBtn, false ); } );
+		} );
+	}
+
+	window.seoSuiteAIUI = { h: h, btn: btn, note: note, card: card, list: list, busy: busy, fmt: fmt, __: __, cfg: cfg, rootEl: rootEl };
+
+	/* Boot --------------------------------------------------------------------- */
+
+	var settingsForm = document.querySelector( '[data-ai-settings]' );
+	if ( settingsForm ) {
+		settingsTab( settingsForm );
+	} else if ( rootEl ) {
+		var tab = cfg.tab || 'dashboard';
+		if ( tab === 'insights' ) { return; } else if ( tab === 'review' ) { reviewTab(); } else if ( tab === 'research' ) { researchTab(); } else if ( tab === 'log' ) { logTab(); } else { dashboard(); }
+	}
+}() );

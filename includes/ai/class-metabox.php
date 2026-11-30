@@ -1,0 +1,71 @@
+<?php
+/**
+ * "AI SEO Agent" panel in the post editor. Fills the SEO Suite fields; the author saves as usual.
+ *
+ * @package SEO_Suite
+ */
+
+namespace SEO_Suite\AI;
+
+use SEO_Suite\Capabilities;
+use SEO_Suite\Admin\Menu;
+
+defined( 'ABSPATH' ) || exit;
+
+final class Metabox {
+
+	private static function visible( $post_type ) {
+		return current_user_can( Capabilities::BULK ) && in_array( $post_type, Settings::post_types(), true );
+	}
+
+	public static function add( $post_type ) {
+		if ( ! self::visible( $post_type ) ) {
+			return;
+		}
+		add_meta_box( 'seo-suite-ai', __( 'AI SEO Agent', 'seo-suite' ), array( __CLASS__, 'render' ), $post_type, 'normal', 'default' );
+	}
+
+	public static function render( $post ) {
+		if ( ! Settings::is_configured() ) {
+			echo '<p>' . esc_html__( 'Add an API key to let Claude or ChatGPT suggest your SEO title, description and keyphrase.', 'seo-suite' );
+			if ( current_user_can( Capabilities::MANAGE ) ) {
+				echo ' <a href="' . esc_url( Menu::url( 'ai-agent', array( 'tab' => 'settings' ) ) ) . '">' . esc_html__( 'Open AI Agent settings', 'seo-suite' ) . '</a>';
+			}
+			echo '</p>';
+			return;
+		}
+		?>
+		<div class="seo-ai-box" data-seo-ai-box>
+			<p class="description"><?php esc_html_e( 'Reads this page (including unsaved changes) and suggests SEO fields. Nothing is saved until you click Update.', 'seo-suite' ); ?></p>
+			<p>
+				<input type="text" class="regular-text" data-ai-keyword placeholder="<?php esc_attr_e( 'Keyphrase to target (optional)', 'seo-suite' ); ?>" />
+				<button type="button" class="button button-primary" data-ai-run><?php esc_html_e( 'Suggest with AI', 'seo-suite' ); ?></button>
+				<span class="spinner" data-ai-spin style="float:none"></span>
+			</p>
+			<p class="seo-ai-msg" data-ai-msg role="status" aria-live="polite"></p>
+			<div data-ai-out></div>
+		</div>
+		<?php
+	}
+
+	public static function assets( $hook ) {
+		if ( ! in_array( $hook, array( 'post.php', 'post-new.php' ), true ) ) {
+			return;
+		}
+		$post = get_post();
+		if ( ! $post || ! self::visible( $post->post_type ) || ! Settings::is_configured() ) {
+			return;
+		}
+		wp_enqueue_script( 'seo-suite-ai-metabox', SEO_SUITE_URL . 'assets/js/ai-metabox.js', array( 'wp-i18n' ), SEO_SUITE_VERSION, true );
+		wp_set_script_translations( 'seo-suite-ai-metabox', 'seo-suite' );
+		wp_localize_script(
+			'seo-suite-ai-metabox',
+			'seoSuiteAIEditor',
+			array(
+				'restUrl' => esc_url_raw( rest_url( 'seo-suite/v1/' ) ),
+				'nonce'   => wp_create_nonce( 'wp_rest' ),
+				'postId'  => (int) $post->ID,
+			)
+		);
+	}
+}

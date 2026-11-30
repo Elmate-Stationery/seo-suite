@@ -1,0 +1,98 @@
+<?php
+/**
+ * WooCommerce: Product schema, product Open Graph data and noindex for transactional pages.
+ *
+ * @package SEO_Suite
+ */
+
+namespace SEO_Suite\Integrations;
+
+use SEO_Suite\Options;
+
+defined( 'ABSPATH' ) || exit;
+
+final class Woocommerce {
+
+	public function register() {
+		add_action( 'plugins_loaded', array( $this, 'maybe_hook' ), 20 );
+	}
+
+	public function maybe_hook() {
+		if ( ! class_exists( 'WooCommerce' ) || ! Options::get( 'integrations', 'woocommerce', true ) ) {
+			return;
+		}
+		add_filter( 'seo_suite_robots', array( $this, 'robots' ), 10, 2 );
+		add_filter( 'seo_suite_schema_graph', array( $this, 'schema' ), 10, 2 );
+		add_filter( 'seo_suite_social', array( $this, 'social' ), 10, 2 );
+	}
+
+	public function robots( $r, $ctx ) {
+		if ( 'post' === $ctx['type'] && function_exists( 'wc_get_page_id' ) ) {
+			$ids = array( wc_get_page_id( 'cart' ), wc_get_page_id( 'checkout' ), wc_get_page_id( 'myaccount' ) );
+			if ( in_array( (int) $ctx['post']->ID, array_map( 'intval', $ids ), true ) ) {
+				$r['index'] = false;
+			}
+		}
+		return $r;
+	}
+
+	private function product( $ctx ) {
+		if ( 'post' !== $ctx['type'] || 'product' !== $ctx['post']->post_type || ! function_exists( 'wc_get_product' ) ) {
+			return null;
+		}
+		$p = wc_get_product( $ctx['post']->ID );
+		return $p ? $p : null;
+	}
+
+	public function social( $result, $ctx ) {
+		$p = $this->product( $ctx );
+		if ( $p ) {
+			$result['og']['og:type'] = 'product';
+			if ( '' !== (string) $p->get_price() ) {
+				$result['og']['product:price:amount']   = (string) $p->get_price();
+				$result['og']['product:price:currency'] = get_woocommerce_currency();
+			}
+			$result['og']['product:availability'] = $p->is_in_stock() ? 'instock' : 'oos';
+		}
+		return $result;
+	}
+
+	public function schema( $graph, $ctx ) {
+		$p = $this->product( $ctx );
+		if ( ! $p ) {
+			return $graph;
+		}
+		$url   = get_permalink( $ctx['post'] );
+		$piece = array(
+			'@type'       => 'Product',
+			'@id'         => $url . '#product',
+			'name'        => $p->get_name(),
+			'url'         => $url,
+			'description' => wp_strip_all_tags( $p->get_short_description() ? $p->get_short_description() : $p->get_description() ),
+			'sku'         => $p->get_sku(),
+			'image'       => wp_get_attachment_url( $p->get_image_id() ),
+			'mainEntityOfPage' => array( '@id' => $url . '#webpage' ),
+		);
+		if ( '' !== (string) $p->get_price() ) {
+			$piece['offers'] = array(
+				array(
+					'@type'         => 'Offer',
+					'price'         => wc_format_decimal( $p->get_price(), wc_get_price_decimals() ),
+					'priceCurrency' => get_woocommerce_currency(),
+					'availability'  => $p->is_in_stock() ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+					'url'           => $url,
+					'seller'        => array( '@id' => trailingslashit( home_url() ) . '#organization' ),
+				),
+			);
+		}
+		if ( $p->get_review_count() > 0 ) {
+			$piece['aggregateRating'] = array(
+				'@type'       => 'AggregateRating',
+				'ratingValue' => $p->get_average_rating(),
+				'reviewCount' => $p->get_review_count(),
+			);
+		}
+		$graph[] = $piece;
+		return $graph;
+	}
+}

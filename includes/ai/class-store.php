@@ -1,0 +1,190 @@
+<?php
+/**
+ * Proposal queue and request log (tables seo_ai_proposals and seo_ai_log).
+ *
+ * @package SEO_Suite
+ */
+
+namespace SEO_Suite\AI;
+
+use SEO_Suite\Database;
+
+defined( 'ABSPATH' ) || exit;
+
+final class Store {
+
+	/** Proposal states. */
+	const OPEN_STATES = array( 'queued', 'running', 'pending' );
+
+	private static function t( $slug ) {
+		return Database::table( $slug );
+	}
+
+	private static function now() {
+		return gmdate( 'Y-m-d H:i:s' );
+	}
+
+	/* Proposals ---------------------------------------------------------- */
+
+	public static function insert( $object_id, $status, $run_mode, array $payload = array(), $note = '' ) {
+		global $wpdb;
+		$now = self::now();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->insert(
+			self::t( 'ai_proposals' ),
+			array(
+				'object_type' => 'post',
+				'object_id'   => (int) $object_id,
+				'status'      => $status,
+				'run_mode'    => $run_mode,
+				'payload'     => wp_json_encode( $payload ),
+				'note'        => (string) $note,
+				'user_id'     => get_current_user_id(),
+				'created_at'  => $now,
+				'updated_at'  => $now,
+			)
+		);
+		return (int) $wpdb->insert_id;
+	}
+
+	public static function update( $id, array $fields ) {
+		global $wpdb;
+		if ( isset( $fields['payload'] ) && is_array( $fields['payload'] ) ) {
+			$fields['payload'] = wp_json_encode( $fields['payload'] );
+		}
+		$fields['updated_at'] = self::now();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		return false !== $wpdb->update( self::t( 'ai_proposals' ), $fields, array( 'id' => (int) $id ) );
+	}
+
+	private static function decode( $row ) {
+		if ( ! is_array( $row ) ) {
+			return null;
+		}
+		$payload        = json_decode( (string) $row['payload'], true );
+		$row['payload'] = is_array( $payload ) ? $payload : array();
+		foreach ( array( 'id', 'object_id', 'tokens_in', 'tokens_out', 'user_id' ) as $k ) {
+			$row[ $k ] = (int) $row[ $k ];
+		}
+		return $row;
+	}
+
+	public static function get( $id ) {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return self::decode( $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE id = %d", (int) $id ), ARRAY_A ) );
+	}
+
+	/** @return array{0:array,1:int} rows and total. */
+	public static function search( array $statuses, $page = 1, $per = 20 ) {
+		global $wpdb;
+		$t     = self::t( 'ai_proposals' );
+		$where = '1=1';
+		$args  = array();
+		if ( $statuses ) {
+			$where .= ' AND status IN (' . implode( ',', array_fill( 0, count( $statuses ), '%s' ) ) . ')';
+			$args   = array_values( $statuses );
+		}
+		$offset = max( 0, ( (int) $page - 1 ) * (int) $per );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$total = (int) ( $args ? $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE {$where}", $args ) ) : $wpdb->get_var( "SELECT COUNT(*) FROM `{$t}`" ) );
+		$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE {$where} ORDER BY id DESC LIMIT %d OFFSET %d", array_merge( $args, array( (int) $per, $offset ) ) ), ARRAY_A );
+		// phpcs:enable
+		return array( array_map( array( __CLASS__, 'decode' ), (array) $rows ), $total );
+	}
+
+	public static function counts() {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results( "SELECT status, COUNT(*) AS n FROM `{$t}` GROUP BY status", ARRAY_A );
+		$out  = array();
+		foreach ( (array) $rows as $row ) {
+			$out[ $row['status'] ] = (int) $row['n'];
+		}
+		return $out;
+	}
+
+	/** Queued rows, plus rows stuck in "running" for more than 15 minutes. */
+	public static function next_queued( $limit ) {
+		global $wpdb;
+		$t   = self::t( 'ai_proposals' );
+		$cut = gmdate( 'Y-m-d H:i:s', time() - 15 * MINUTE_IN_SECONDS );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE status = 'queued' OR (status = 'running' AND updated_at < %s) ORDER BY id ASC LIMIT %d", $cut, (int) $limit ), ARRAY_A );
+		return array_map( array( __CLASS__, 'decode' ), (array) $rows );
+	}
+
+	public static function open_id( $object_id ) {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND status IN ('queued','running','pending') LIMIT 1", (int) $object_id ) );
+	}
+
+	/** True when the page was handled recently (so scans do not keep re-queuing it). */
+	public static function recent_exists( $object_id, $days = 30 ) {
+		global $wpdb;
+		$t   = self::t( 'ai_proposals' );
+		$cut = gmdate( 'Y-m-d H:i:s', time() - (int) $days * DAY_IN_SECONDS );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND status IN ('queued','running','pending','applied','rejected','skipped') AND created_at >= %s LIMIT 1", (int) $object_id, $cut ) );
+	}
+
+	/* Log ---------------------------------------------------------------- */
+
+	public static function log( $kind, $object_id, $provider, $model, $tokens_in, $tokens_out, $ok, $error = '' ) {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->insert(
+			self::t( 'ai_log' ),
+			array(
+				'kind'       => substr( (string) $kind, 0, 16 ),
+				'object_id'  => (int) $object_id,
+				'provider'   => (string) $provider,
+				'model'      => substr( (string) $model, 0, 80 ),
+				'tokens_in'  => (int) $tokens_in,
+				'tokens_out' => (int) $tokens_out,
+				'ok'         => $ok ? 1 : 0,
+				'error'      => substr( (string) $error, 0, 500 ),
+				'created_at' => self::now(),
+			)
+		);
+	}
+
+	/** Requests made since 00:00 UTC (the test button is free). */
+	public static function usage_today() {
+		global $wpdb;
+		$t = self::t( 'ai_log' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE kind <> 'test' AND created_at >= %s", gmdate( 'Y-m-d 00:00:00' ) ) );
+	}
+
+	public static function tokens_today() {
+		global $wpdb;
+		$t = self::t( 'ai_log' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT COALESCE(SUM(tokens_in),0) AS i, COALESCE(SUM(tokens_out),0) AS o FROM `{$t}` WHERE created_at >= %s", gmdate( 'Y-m-d 00:00:00' ) ), ARRAY_A );
+		return array( (int) $row['i'], (int) $row['o'] );
+	}
+
+	public static function recent_log( $limit = 50 ) {
+		global $wpdb;
+		$t = self::t( 'ai_log' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` ORDER BY id DESC LIMIT %d", (int) $limit ), ARRAY_A );
+	}
+
+	/** Daily housekeeping (hooked to the plugin's daily cron). */
+	public static function purge() {
+		global $wpdb;
+		$log  = self::t( 'ai_log' );
+		$prop = self::t( 'ai_proposals' );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$log}` WHERE created_at < %s", gmdate( 'Y-m-d H:i:s', time() - 90 * DAY_IN_SECONDS ) ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('rejected','skipped','failed') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 60 * DAY_IN_SECONDS ) ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('applied','reverted') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 365 * DAY_IN_SECONDS ) ) );
+		// phpcs:enable
+	}
+}

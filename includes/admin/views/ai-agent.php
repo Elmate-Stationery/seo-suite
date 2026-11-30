@@ -1,0 +1,154 @@
+<?php
+/**
+ * AI Agent page. Dashboard, review queue, research and log are rendered by assets/js/ai-agent.js;
+ * the settings form is rendered here from AI\Settings::fields().
+ *
+ * @var string $tab
+ */
+
+use SEO_Suite\Admin\Form;
+use SEO_Suite\Admin\Menu;
+use SEO_Suite\Admin\View;
+use SEO_Suite\AI\Secrets;
+use SEO_Suite\AI\Settings;
+use SEO_Suite\AI\Store;
+use SEO_Suite\Options;
+
+defined( 'ABSPATH' ) || exit;
+
+$counts  = Store::counts();
+$pending = isset( $counts['pending'] ) ? (int) $counts['pending'] : 0;
+
+View::render( 'partials/header', array( 'page_title' => __( 'AI Agent', 'seo-suite' ) ) );
+View::render(
+	'partials/sidebar',
+	array(
+		'active' => $tab,
+		'items'  => array(
+			array( 'key' => 'dashboard', 'label' => __( 'Dashboard', 'seo-suite' ), 'url' => Menu::url( 'ai-agent' ) ),
+			array( 'key' => 'review', 'label' => __( 'Review queue', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'review' ) ), 'badge' => $pending ? (string) $pending : '' ),
+			array( 'key' => 'insights', 'label' => __( 'Insights & tools', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'insights' ) ) ),
+			array( 'key' => 'research', 'label' => __( 'Keywords & competitors', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'research' ) ) ),
+			array( 'key' => 'settings', 'label' => __( 'Settings', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'settings' ) ) ),
+			array( 'key' => 'log', 'label' => __( 'Activity log', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'log' ) ) ),
+		),
+	)
+);
+?>
+<main class="seo-main">
+<?php if ( 'settings' !== $tab ) : ?>
+	<?php
+	$config = array(
+		'tab'          => $tab,
+		'settingsUrl'  => Menu::url( 'ai-agent', array( 'tab' => 'settings' ) ),
+		'reviewUrl'    => Menu::url( 'ai-agent', array( 'tab' => 'review' ) ),
+		'configured'   => Settings::is_configured(),
+		'pages'        => array(),
+	);
+	if ( in_array( $tab, array( 'research', 'insights' ), true ) ) {
+		$posts = get_posts(
+			array(
+				'post_type'        => Settings::post_types() ? Settings::post_types() : 'page',
+				'post_status'      => 'publish',
+				'numberposts'      => 150,
+				'orderby'          => 'modified',
+				'order'            => 'DESC',
+				'suppress_filters' => true,
+			)
+		);
+		foreach ( $posts as $p ) {
+			if ( current_user_can( 'edit_post', $p->ID ) ) {
+				$config['pages'][] = array( 'id' => $p->ID, 'title' => wp_strip_all_tags( get_the_title( $p ) ) );
+			}
+		}
+	}
+	?>
+	<div data-ai-app data-config="<?php echo esc_attr( wp_json_encode( $config ) ); ?>">
+		<p class="seo-card__desc"><?php esc_html_e( 'Loading…', 'seo-suite' ); ?></p>
+	</div>
+<?php else : ?>
+	<?php
+	$values = Settings::all();
+	$groups = Settings::groups();
+	$fields = Settings::fields();
+	?>
+	<section class="seo-card">
+		<h2 class="seo-card__title"><?php esc_html_e( 'AI Agent settings', 'seo-suite' ); ?></h2>
+		<p class="seo-card__desc"><?php esc_html_e( 'Page text is sent to the AI provider you choose. Only enable content types you are comfortable sending, and review the provider\'s data policy.', 'seo-suite' ); ?></p>
+		<form class="seo-form" data-ai-settings novalidate>
+			<?php foreach ( $groups as $gid => $group ) : ?>
+				<h3 class="seo-ai__h3"><?php echo esc_html( $group[0] ); ?></h3>
+				<?php if ( '' !== $group[1] ) : ?>
+					<p class="seo-card__desc"><?php echo esc_html( $group[1] ); ?></p>
+				<?php endif; ?>
+
+				<?php
+				foreach ( $fields as $field ) {
+					if ( $field['group'] === $gid ) {
+						Form::field( $field, isset( $values[ $field['key'] ] ) ? $values[ $field['key'] ] : '' );
+					}
+				}
+				?>
+
+				<?php if ( 'connection' === $gid ) : ?>
+					<?php foreach ( Settings::providers() as $pid => $pm ) : ?>
+						<div class="seo-ai-prov" data-ai-provider="<?php echo esc_attr( $pid ); ?>"<?php echo $pid === $values['provider'] ? '' : ' hidden'; ?>>
+							<?php Form::field( Settings::field( $pid . '_model' ), isset( $values[ $pid . '_model' ] ) ? $values[ $pid . '_model' ] : '' ); ?>
+							<div class="seo-field">
+								<label class="seo-field__label" for="seo-ai-key-<?php echo esc_attr( $pid ); ?>"><?php echo esc_html( $pm['key_label'] ); ?></label>
+								<?php if ( 'constant' === Secrets::source( $pid ) ) : ?>
+									<p class="seo-field__help"><?php echo esc_html( sprintf( /* translators: %s: constant name */ __( 'Set in wp-config.php (%s). This is the most secure option.', 'seo-suite' ), 'SEO_SUITE_' . strtoupper( $pid ) . '_KEY' ) ); ?></p>
+								<?php else : ?>
+									<input type="password" class="seo-input" id="seo-ai-key-<?php echo esc_attr( $pid ); ?>" name="key_<?php echo esc_attr( $pid ); ?>" autocomplete="new-password" spellcheck="false" placeholder="<?php echo esc_attr( Secrets::has( $pid ) ? Secrets::hint( $pid ) . ' — ' . __( 'saved. Type to replace.', 'seo-suite' ) : __( 'Paste your API key', 'seo-suite' ) ); ?>">
+									<p class="seo-field__help"><?php echo esc_html( sprintf( /* translators: %s: constant name */ __( 'Stored encrypted. For best security define %s in wp-config.php instead.', 'seo-suite' ), 'SEO_SUITE_' . strtoupper( $pid ) . '_KEY' ) ); ?></p>
+									<?php if ( Secrets::has( $pid ) ) : ?>
+										<label class="seo-ai__clear"><input type="checkbox" name="clear_<?php echo esc_attr( $pid ); ?>" value="1"> <?php esc_html_e( 'Remove the saved key', 'seo-suite' ); ?></label>
+									<?php endif; ?>
+								<?php endif; ?>
+								<p class="seo-field__help"><?php echo esc_html( $pm['web'] ? __( 'Supports web search (used for trending keywords and competitor discovery).', 'seo-suite' ) : __( 'No built-in web search: keyword research uses autocomplete and the model\'s own knowledge; paste competitor URLs yourself.', 'seo-suite' ) ); ?></p>
+							</div>
+						</div>
+					<?php endforeach; ?>
+				<?php endif; ?>
+
+				<?php if ( 'insights' === $gid ) : ?>
+					<div class="seo-field">
+						<label class="seo-field__label" for="seo-ai-key-gsc"><?php esc_html_e( 'Search Console service account (JSON)', 'seo-suite' ); ?></label>
+						<?php if ( 'constant' === Secrets::source( 'gsc' ) ) : ?>
+							<p class="seo-field__help"><?php esc_html_e( 'Set in wp-config.php (SEO_SUITE_GSC_KEY).', 'seo-suite' ); ?></p>
+						<?php else : ?>
+							<textarea class="seo-input seo-input--mono" rows="4" id="seo-ai-key-gsc" name="key_gsc" autocomplete="off" spellcheck="false" placeholder="<?php echo esc_attr( Secrets::has( 'gsc' ) ? Secrets::hint( 'gsc' ) . ' — ' . __( 'saved. Paste a new JSON file to replace.', 'seo-suite' ) : '{ "type": "service_account", ... }' ); ?>"></textarea>
+							<p class="seo-field__help"><?php esc_html_e( 'Create a service account in Google Cloud, enable the Search Console API, download its JSON key, then add its client_email as a Restricted user in Search Console. Read-only access is used. Stored encrypted.', 'seo-suite' ); ?></p>
+							<?php if ( Secrets::has( 'gsc' ) ) : ?>
+								<label class="seo-ai__clear"><input type="checkbox" name="clear_gsc" value="1"> <?php esc_html_e( 'Remove the saved service account', 'seo-suite' ); ?></label>
+							<?php endif; ?>
+						<?php endif; ?>
+					</div>
+					<p class="seo-field__help"><?php echo esc_html( sprintf( /* translators: %s: URL */ __( 'Agent (MCP) endpoint: %s', 'seo-suite' ), rest_url( 'seo-suite/v1/mcp' ) ) ); ?></p>
+				<?php endif; ?>
+
+				<?php if ( 'scope' === $gid ) : ?>
+					<p class="seo-field__label"><?php esc_html_e( 'Content types the agent may work on', 'seo-suite' ); ?></p>
+					<?php
+					foreach ( Options::post_types() as $slug ) {
+						$obj = get_post_type_object( $slug );
+						Form::field(
+							array( 'key' => 'post_types[' . $slug . ']', 'type' => 'toggle', 'label' => $obj->labels->name . ' (' . $slug . ')', 'help' => '' ),
+							in_array( $slug, (array) $values['post_types'], true )
+						);
+					}
+					?>
+				<?php endif; ?>
+			<?php endforeach; ?>
+
+			<div class="seo-form__footer">
+				<button type="submit" class="seo-button seo-button--primary"><?php esc_html_e( 'Save changes', 'seo-suite' ); ?></button>
+				<button type="button" class="seo-button seo-button--secondary" data-ai-test><?php esc_html_e( 'Save and test connection', 'seo-suite' ); ?></button>
+				<span class="seo-form__status" role="status" aria-live="polite"></span>
+			</div>
+		</form>
+	</section>
+<?php endif; ?>
+</main>
+<?php
+View::render( 'partials/footer' );

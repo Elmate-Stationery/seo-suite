@@ -1,0 +1,228 @@
+<?php
+/**
+ * AI Agent settings. Stored in their own option so exports never include them.
+ *
+ * @package SEO_Suite
+ */
+
+namespace SEO_Suite\AI;
+
+use SEO_Suite\Options;
+use SEO_Suite\Settings_Schema;
+
+defined( 'ABSPATH' ) || exit;
+
+final class Settings {
+
+	const KEY = 'seo_suite_ai';
+
+	/** @var array|null */
+	private static $cache = null;
+
+	public static function defaults() {
+		return array(
+			'enabled'          => false,
+			'provider'         => 'anthropic',
+			'anthropic_model'  => 'claude-sonnet-5-5',
+			'openai_model'     => 'gpt-5-mini',
+			'gemini_model'     => 'gemini-2.5-flash',
+			'deepseek_model'   => 'deepseek-chat',
+			'mistral_model'    => 'mistral-large-latest',
+			'xai_model'        => 'grok-4',
+			'openrouter_model' => 'openai/gpt-4o-mini',
+			'gsc_site'         => '',
+			'enable_mcp'       => false,
+			'language'         => '',
+			'business'         => '',
+			'audience'         => '',
+			'tone'             => '',
+			'avoid_words'      => '',
+			'post_types'       => array( 'post', 'page', 'product' ),
+			'f_seo_title'      => true,
+			'f_metadesc'       => true,
+			'f_focuskw'        => true,
+			'f_social'         => false,
+			'f_image_alt'      => true,
+			'f_page_title'     => false,
+			'f_excerpt'        => false,
+			'f_product_desc'   => false,
+			'overwrite'        => 'improve',
+			'append_site_name' => true,
+			'mode'             => 'review',
+			'auto_on_publish'  => true,
+			'auto_scan'        => false,
+			'batch_size'       => 3,
+			'daily_limit'      => 100,
+			'use_vision'       => false,
+			'use_web_search'   => true,
+			'use_autocomplete' => true,
+			'max_content_chars' => 6000,
+			'skip_noindex'     => true,
+		);
+	}
+
+	/** Provider catalogue. */
+	public static function providers() {
+		return array(
+			'anthropic'  => array( 'label' => 'Anthropic (Claude)', 'key_label' => 'Claude (Anthropic) API key', 'base' => '', 'hint' => 'claude-sonnet-5-5 (best quality) or claude-haiku-5-5 (cheapest, good for bulk).', 'web' => true, 'vision' => true ),
+			'openai'     => array( 'label' => 'OpenAI (ChatGPT)', 'key_label' => 'OpenAI API key', 'base' => '', 'hint' => 'A model ID from your OpenAI account, for example gpt-5-mini.', 'web' => true, 'vision' => true ),
+			'gemini'     => array( 'label' => 'Google (Gemini)', 'key_label' => 'Google AI Studio (Gemini) API key', 'base' => '', 'hint' => 'gemini-2.5-flash (fast, cheap) or gemini-2.5-pro (best quality). Key from aistudio.google.com.', 'web' => true, 'vision' => false ),
+			'deepseek'   => array( 'label' => 'DeepSeek', 'key_label' => 'DeepSeek API key', 'base' => 'https://api.deepseek.com', 'hint' => 'For example deepseek-chat. Very low cost. No web search.', 'web' => false, 'vision' => false ),
+			'mistral'    => array( 'label' => 'Mistral', 'key_label' => 'Mistral API key', 'base' => 'https://api.mistral.ai/v1', 'hint' => 'For example mistral-large-latest. No web search.', 'web' => false, 'vision' => false ),
+			'xai'        => array( 'label' => 'xAI (Grok)', 'key_label' => 'xAI API key', 'base' => 'https://api.x.ai/v1', 'hint' => 'A Grok model ID from your xAI console. No web search here.', 'web' => false, 'vision' => false ),
+			'openrouter' => array( 'label' => 'OpenRouter (hundreds of models)', 'key_label' => 'OpenRouter API key', 'base' => 'https://openrouter.ai/api/v1', 'hint' => 'Any model ID from openrouter.ai/models, for example meta-llama/llama-3.3-70b-instruct. No web search here.', 'web' => false, 'vision' => false ),
+		);
+	}
+
+	private static function f( $group, $key, $type, $label, $help = '', array $extra = array() ) {
+		return array_merge(
+			array(
+				'group' => $group,
+				'key'   => $key,
+				'type'  => $type,
+				'label' => $label,
+				'help'  => $help,
+			),
+			$extra
+		);
+	}
+
+	/** Field list used for rendering the form and for sanitizing. Call after "init". */
+	public static function fields() {
+		$providers        = self::providers();
+		$provider_options = array();
+		foreach ( $providers as $pid => $pm ) {
+			$provider_options[ $pid ] = $pm['label'];
+		}
+		return array(
+			self::f( 'connection', 'provider', 'select', __( 'AI provider', 'seo-suite' ), __( 'Which service writes the SEO text. Only the settings for the provider you pick are shown.', 'seo-suite' ), array( 'options' => $provider_options ) ),
+			self::f( 'models', 'anthropic_model', 'text', __( 'Model', 'seo-suite' ), $providers['anthropic']['hint'] ),
+			self::f( 'models', 'openai_model', 'text', __( 'Model', 'seo-suite' ), $providers['openai']['hint'] ),
+			self::f( 'models', 'gemini_model', 'text', __( 'Model', 'seo-suite' ), $providers['gemini']['hint'] ),
+			self::f( 'models', 'deepseek_model', 'text', __( 'Model', 'seo-suite' ), $providers['deepseek']['hint'] ),
+			self::f( 'models', 'mistral_model', 'text', __( 'Model', 'seo-suite' ), $providers['mistral']['hint'] ),
+			self::f( 'models', 'xai_model', 'text', __( 'Model', 'seo-suite' ), $providers['xai']['hint'] ),
+			self::f( 'models', 'openrouter_model', 'text', __( 'Model', 'seo-suite' ), $providers['openrouter']['hint'] ),
+
+			self::f( 'automation', 'enabled', 'toggle', __( 'Run the agent automatically in the background', 'seo-suite' ), __( 'Uses WP-Cron to work through the queue every few minutes. Off = only manual runs.', 'seo-suite' ) ),
+			self::f( 'automation', 'mode', 'select', __( 'What happens with the AI results', 'seo-suite' ), __( 'Review: you approve everything. Auto (SEO fields): titles, descriptions, keyphrases and image alt text are applied by themselves; page text still needs approval. Auto (everything): also applies page title, excerpt and product description changes. You can always revert.', 'seo-suite' ), array( 'options' => array( 'review' => __( 'Review first (recommended)', 'seo-suite' ), 'auto_meta' => __( 'Auto-apply SEO fields, review page text', 'seo-suite' ), 'auto_all' => __( 'Auto-apply everything', 'seo-suite' ) ) ) ),
+			self::f( 'automation', 'auto_on_publish', 'toggle', __( 'Queue new content when it is published', 'seo-suite' ) ),
+			self::f( 'automation', 'auto_scan', 'toggle', __( 'Scan the whole site regularly for weak SEO', 'seo-suite' ), __( 'Finds existing content that needs work and adds it to the queue (a full pass at most once a week).', 'seo-suite' ) ),
+			self::f( 'automation', 'batch_size', 'number', __( 'Pages per background run', 'seo-suite' ), '', array( 'min' => 1, 'max' => 10 ) ),
+			self::f( 'automation', 'daily_limit', 'number', __( 'Daily AI request limit', 'seo-suite' ), __( 'Hard stop to control cost. 0 = no limit. Each page uses one request.', 'seo-suite' ), array( 'min' => 0, 'max' => 5000 ) ),
+
+			self::f( 'scope', 'overwrite', 'select', __( 'Existing SEO text', 'seo-suite' ), '', array( 'options' => array( 'empty_only' => __( 'Only fill empty fields', 'seo-suite' ), 'improve' => __( 'Fill empty fields and fix ones that are too short / too long', 'seo-suite' ), 'always' => __( 'Rewrite everything', 'seo-suite' ) ) ) ),
+			self::f( 'scope', 'f_seo_title', 'toggle', __( 'SEO title', 'seo-suite' ) ),
+			self::f( 'scope', 'f_metadesc', 'toggle', __( 'Meta description', 'seo-suite' ) ),
+			self::f( 'scope', 'f_focuskw', 'toggle', __( 'Focus keyphrase', 'seo-suite' ) ),
+			self::f( 'scope', 'f_social', 'toggle', __( 'Social title and description (Open Graph)', 'seo-suite' ) ),
+			self::f( 'scope', 'f_image_alt', 'toggle', __( 'Image alt text (featured, gallery and in-content images)', 'seo-suite' ) ),
+			self::f( 'scope', 'f_page_title', 'toggle', __( 'Page / product title (H1)', 'seo-suite' ), __( 'Changes what visitors see. Keep this on review.', 'seo-suite' ) ),
+			self::f( 'scope', 'f_excerpt', 'toggle', __( 'Excerpt / product short description', 'seo-suite' ) ),
+			self::f( 'scope', 'f_product_desc', 'toggle', __( 'Product description (WooCommerce, classic editor content only)', 'seo-suite' ), __( 'Block-editor, page-builder and shortcode content is never rewritten.', 'seo-suite' ) ),
+
+			self::f( 'voice', 'language', 'text', __( 'Output language', 'seo-suite' ), __( 'Leave empty to write in the language of each page. Or type one, for example Bengali or English.', 'seo-suite' ) ),
+			self::f( 'voice', 'business', 'textarea', __( 'About the business', 'seo-suite' ), __( 'One or two sentences. Helps the AI use the right vocabulary.', 'seo-suite' ) ),
+			self::f( 'voice', 'audience', 'text', __( 'Target audience', 'seo-suite' ) ),
+			self::f( 'voice', 'tone', 'text', __( 'Brand voice', 'seo-suite' ), __( 'For example: friendly, professional, concise.', 'seo-suite' ) ),
+			self::f( 'voice', 'avoid_words', 'text', __( 'Words to avoid', 'seo-suite' ), __( 'Comma-separated.', 'seo-suite' ) ),
+
+			self::f( 'advanced', 'append_site_name', 'toggle', __( 'Add the site name to SEO titles when it fits', 'seo-suite' ) ),
+			self::f( 'advanced', 'skip_noindex', 'toggle', __( 'Skip content that is set to noindex', 'seo-suite' ) ),
+			self::f( 'advanced', 'use_vision', 'toggle', __( 'Let the AI look at the images for alt text', 'seo-suite' ), __( 'Sends image URLs to the provider. Needs a publicly reachable site and uses more tokens.', 'seo-suite' ) ),
+			self::f( 'advanced', 'use_web_search', 'toggle', __( 'Allow web search in keyword research and competitor discovery', 'seo-suite' ), __( 'Uses the provider\'s built-in web search tool (may cost extra).', 'seo-suite' ) ),
+			self::f( 'advanced', 'use_autocomplete', 'toggle', __( 'Use Google autocomplete suggestions in keyword research', 'seo-suite' ), __( 'Calls Google\'s public suggestion endpoint from your server.', 'seo-suite' ) ),
+			self::f( 'advanced', 'max_content_chars', 'number', __( 'Maximum page text sent to the AI (characters)', 'seo-suite' ), '', array( 'min' => 1000, 'max' => 20000 ) ),
+
+			self::f( 'insights', 'gsc_site', 'text', __( 'Search Console property', 'seo-suite' ), __( 'Exactly as shown in Search Console, for example sc-domain:example.com or https://www.example.com/. Add the service account e-mail below as a user (Restricted) on that property.', 'seo-suite' ) ),
+			self::f( 'insights', 'enable_mcp', 'toggle', __( 'Enable the agent (MCP) endpoint', 'seo-suite' ), __( 'Lets an external AI agent read SEO data and propose changes. Proposals always wait in your review queue. Requires a user with SEO Suite manager rights and a WordPress Application Password.', 'seo-suite' ) ),
+		);
+	}
+
+	public static function field( $key ) {
+		foreach ( self::fields() as $f ) {
+			if ( $f['key'] === $key ) {
+				return $f;
+			}
+		}
+		return array( 'key' => $key, 'type' => 'text', 'label' => $key, 'help' => '' );
+	}
+
+	public static function groups() {
+		return array(
+			'connection' => array( __( 'Connection', 'seo-suite' ), __( 'Choose Claude or ChatGPT. Keys are stored encrypted and are never included in settings exports.', 'seo-suite' ) ),
+			'automation' => array( __( 'Automation', 'seo-suite' ), '' ),
+			'scope'      => array( __( 'What the agent may change', 'seo-suite' ), '' ),
+			'voice'      => array( __( 'Brand and language', 'seo-suite' ), '' ),
+			'advanced'   => array( __( 'Advanced', 'seo-suite' ), '' ),
+			'insights'   => array( __( 'Search Console and external agents', 'seo-suite' ), __( 'Optional. Unlocks opportunity finder, content decay, cannibalization and title tests (Search Console) and the MCP endpoint for external agents.', 'seo-suite' ) ),
+		);
+	}
+
+	public static function all() {
+		if ( null === self::$cache ) {
+			$saved       = get_option( self::KEY, array() );
+			$saved       = is_array( $saved ) ? $saved : array();
+			self::$cache = array_merge( self::defaults(), array_intersect_key( $saved, self::defaults() ) );
+		}
+		return self::$cache;
+	}
+
+	public static function get( $key, $fallback = null ) {
+		$all = self::all();
+		return array_key_exists( $key, $all ) ? $all[ $key ] : $fallback;
+	}
+
+	public static function model( $provider = '' ) {
+		$provider = '' !== $provider ? $provider : (string) self::get( 'provider' );
+		$key      = $provider . '_model';
+		$defaults = self::defaults();
+		$key      = isset( $defaults[ $key ] ) ? $key : 'anthropic_model';
+		$model    = (string) self::get( $key );
+		return '' !== $model ? $model : (string) $defaults[ $key ];
+	}
+
+	public static function is_configured() {
+		return Secrets::has( (string) self::get( 'provider' ) );
+	}
+
+	/** Post types the agent may touch (intersection with public post types). */
+	public static function post_types() {
+		return array_values( array_intersect( (array) self::get( 'post_types', array() ), Options::post_types() ) );
+	}
+
+	public static function update( array $input ) {
+		$current  = self::all();
+		$defaults = self::defaults();
+		foreach ( self::fields() as $field ) {
+			$key = $field['key'];
+			if ( ! array_key_exists( $key, $input ) ) {
+				continue;
+			}
+			$value = Settings_Schema::sanitize_by_field( $field, $input[ $key ], $defaults[ $key ] );
+			if ( '_model' === substr( $key, -6 ) ) {
+				$value = preg_replace( '/[^A-Za-z0-9._:\/-]/', '', (string) $value );
+				$value = '' === $value ? $defaults[ $key ] : $value;
+			}
+			$current[ $key ] = $value;
+		}
+		if ( ! isset( self::providers()[ $current['provider'] ] ) ) {
+			$current['provider'] = 'anthropic';
+		}
+		if ( array_key_exists( 'post_types', $input ) ) {
+			$types = array();
+			foreach ( (array) $input['post_types'] as $slug => $on ) {
+				if ( is_int( $slug ) && is_string( $on ) ) {
+					$types[] = sanitize_key( $on );
+				} elseif ( true === $on || '1' === $on || 1 === $on || 'true' === $on ) {
+					$types[] = sanitize_key( $slug );
+				}
+			}
+			$current['post_types'] = array_values( array_intersect( array_unique( $types ), Options::post_types() ) );
+		}
+		update_option( self::KEY, $current, false );
+		self::$cache = null;
+		do_action( 'seo_suite_ai_settings_updated', $current );
+		return self::all();
+	}
+}

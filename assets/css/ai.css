@@ -1,0 +1,34 @@
+/* SEO Suite - AI Agent */
+.seo-ai__h3{margin:24px 0 4px;font-size:15px}
+.seo-ai__h3:first-child{margin-top:0}
+.seo-ai__clear{display:block;margin-top:6px;font-size:13px}
+.seo-ai-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0}
+.seo-ai-stat{border:1px solid #dcdcde;border-radius:8px;padding:12px 14px;background:#fff}
+.seo-ai-stat__n{display:block;font-size:24px;font-weight:600;line-height:1.2}
+.seo-ai-stat__l{display:block;color:#50575e;font-size:12px;margin-top:2px}
+.seo-ai-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.seo-ai-bar{height:8px;border-radius:4px;background:#e0e0e0;overflow:hidden;margin:8px 0;max-width:420px}
+.seo-ai-bar>span{display:block;height:100%;width:0;background:#2271b1;transition:width .2s}
+.seo-ai-note{padding:10px 12px;border-left:4px solid #dba617;background:#fcf9e8;margin:10px 0;font-size:13px}
+.seo-ai-note--error{border-color:#d63638;background:#fcf0f1}
+.seo-ai-note--ok{border-color:#00a32a;background:#edfaef}
+.seo-ai-prop{border:1px solid #dcdcde;border-radius:8px;background:#fff;margin:12px 0;padding:14px}
+.seo-ai-prop__head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.seo-ai-prop__title{font-weight:600;font-size:14px}
+.seo-ai-prop__meta{color:#50575e;font-size:12px}
+.seo-ai-item{display:grid;grid-template-columns:24px 1fr;gap:8px;padding:10px 0;border-top:1px solid #f0f0f1}
+.seo-ai-item__label{font-weight:600;font-size:13px}
+.seo-ai-old{color:#646970;font-size:12px;margin:2px 0;word-break:break-word}
+.seo-ai-old del{text-decoration:line-through}
+.seo-ai-item textarea,.seo-ai-item input[type=text]{width:100%}
+.seo-ai-warn{display:inline-block;margin:4px 6px 0 0;padding:1px 8px;border-radius:10px;background:#fcf9e8;border:1px solid #dba617;font-size:11px}
+.seo-ai-done{color:#007017;font-size:12px}
+.seo-ai-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.seo-ai-list{margin:6px 0 12px 18px;list-style:disc}
+.seo-ai-table{width:100%;border-collapse:collapse;font-size:13px}
+.seo-ai-table th,.seo-ai-table td{padding:6px 8px;border-bottom:1px solid #f0f0f1;text-align:left;vertical-align:top}
+.seo-ai-box .seo-ai-s{display:grid;grid-template-columns:20px 1fr;gap:8px;padding:8px 0;border-top:1px solid #f0f0f1}
+.seo-ai-box .seo-ai-s__l{font-weight:600}
+.seo-ai-box .seo-ai-s__v{margin:2px 0;word-break:break-word}
+.seo-ai-msg.is-error{color:#d63638}
+.seo-ai-msg.is-ok{color:#007017}
