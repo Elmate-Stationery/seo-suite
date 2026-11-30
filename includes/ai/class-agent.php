@@ -18,6 +18,7 @@ final class Agent {
 	const SCREENS = array(
 		'insights' => 'ai-insights',
 		'results'  => 'ai-results',
+		'competitors' => 'ai-competitors',
 	);
 
 	public function register() {

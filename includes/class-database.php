@@ -12,9 +12,9 @@ defined( 'ABSPATH' ) || exit;
 final class Database {
 
 	/** Bump when the schema changes. */
-	const VERSION = '4';
+	const VERSION = '5';
 
-	/** Table slugs. Final name is {$wpdb->prefix}seo_{slug}. */
+	/** Base tables; the rest come from Database_Tables. Final name is {$wpdb->prefix}seo_{slug}. */
 	const TABLES = array(
 		'indexables',
 		'indexable_hierarchy',
@@ -27,16 +27,6 @@ final class Database {
 		'ai_proposals',
 		'ai_log',
 		'indexnow',
-		'gsc_urls',
-		'gsc_daily',
-		'gsc_monthly',
-		'gsc_queries',
-		'index_status',
-		'item_state',
-		'changes',
-		'change_results',
-		'audit',
-		'alerts',
 	);
 
 	public static function table( $slug ) {
@@ -46,7 +36,7 @@ final class Database {
 
 	public static function tables() {
 		$out = array();
-		foreach ( self::TABLES as $slug ) {
+		foreach ( array_unique( array_merge( self::TABLES, array_keys( Database_Tables::all() ) ) ) as $slug ) {
 			$out[ $slug ] = self::table( $slug );
 		}
 		return $out;

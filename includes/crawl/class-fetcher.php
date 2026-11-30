@@ -42,6 +42,7 @@ final class Fetcher {
 			'wait'     => 5,
 			'accept'   => 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
 			'own'      => false,
+			'gap'      => 2.0,
 		);
 		$seen = array();
 		for ( $hop = 0; $hop <= 4; $hop++ ) {
@@ -71,7 +72,7 @@ final class Fetcher {
 				if ( ! Robots::allowed( $rules, $path ) ) {
 					return self::err( 'robots', __( 'The site\'s robots.txt asks not to fetch this page.', 'seo-suite' ) );
 				}
-				if ( ! self::turn( $url, $rules['delay'], $args['wait'] ) ) {
+				if ( ! self::turn( $url, max( (float) $rules['delay'], (float) $args['gap'] ), $args['wait'] ) ) {
 					return self::err( 'wait', __( 'Waiting before the next request to this site.', 'seo-suite' ) );
 				}
 			}

@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.9.3
+Stable tag: 0.9.6
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -25,6 +25,15 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 0.9.6 =
+* Competitors: products with confirmed price, sale and stock history, the topics and phrases seen on competitor pages (observed use, never search volume), their internal links, and one shared list of opportunities with the evidence for each.
+
+= 0.9.5 =
+* Competitors: page changes with before and after, checked at two looks. Rotating text, counters and template edits are filtered out. Alerts with severity, Act / Watch / Dismiss / Mute, and e-mail.
+
+= 0.9.4 =
+* Competitors: add, pause, archive and delete websites; sections and page limits; its own slow crawl that respects robots.txt, waits when a site refuses, and never uses AI.
 
 = 0.9.3 =
 * Indexing: what Google reports about each address (URL Inspection), checked again after changes, in the editor, the dashboard widget and a list; alerts when a page drops out. IndexNow log with retry. Opening Search Console is logged as exactly that, never as proof of indexing.

@@ -55,6 +55,8 @@ final class Plugin {
 			new Evidence\Changes(),
 			new Evidence\Validator(),
 			new Rest\Evidence_Controller(),
+			new Competitors\Crawler(),
+			new Rest\Competitors_Controller(),
 			new Indexables\Sync(),
 			new Redirects\Manager(),
 			new Frontend\Head(),

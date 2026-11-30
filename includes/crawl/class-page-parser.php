@@ -375,6 +375,7 @@ final class Page_Parser {
 			'mpn'       => '',
 			'price'     => '',
 			'price_max' => '',
+			'regular'   => '',
 			'currency'  => '',
 			'stock'     => '',
 			'category'  => '',
@@ -474,12 +475,17 @@ final class Page_Parser {
 				}
 				continue;
 			}
+			if ( isset( $o['priceType'] ) && preg_match( '/(List|Strikethrough|SRP|MSRP|Regular)/i', self::scalar( $o['priceType'] ) ) ) {
+				$n            = isset( $o['price'] ) ? self::number( $o['price'] ) : '';
+				$p['regular'] = '' !== $n ? $n : $p['regular'];
+				continue;
+			}
 			foreach ( array( 'price', 'lowPrice', 'highPrice' ) as $k ) {
 				if ( isset( $o[ $k ] ) && '' !== self::number( $o[ $k ] ) ) {
 					$prices[] = self::number( $o[ $k ] );
 				}
 			}
-			if ( isset( $o['priceSpecification'] ) && ! isset( $o['price'] ) ) {
+			if ( isset( $o['priceSpecification'] ) && ( ! isset( $o['price'] ) || preg_match( '/(List|Strikethrough|SRP|MSRP|Regular)/i', (string) wp_json_encode( $o['priceSpecification'] ) ) ) ) {
 				$queue[] = $o['priceSpecification'];
 			}
 			if ( '' === $p['currency'] && ! empty( $o['priceCurrency'] ) ) {

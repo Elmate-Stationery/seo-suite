@@ -658,6 +658,12 @@ Disallow: /" );
 	T::same( array( true, false, true, false ), array_map( static function ( $p ) use ( $r ) { return \SEO_Suite\Crawl\Robots::allowed( $r, $p ); }, array( '/', '/p/x', '/p/ok1', '/a.pdf' ) ), 'rules' );
 	T::same( array( true, false, false, false, false ), array_map( array( '\SEO_Suite\Crawl\Fetcher', 'public_ip' ), array( '8.8.8.8', '10.0.0.1', '169.254.169.254', '::1', '100.64.0.1' ) ), 'addresses' );
 };
+$tests['competitor phrases are observed, grouped and never scored'] = static function () {
+	$k = '\SEO_Suite\Competitors\Keywords';
+	T::same( true, isset( $k::phrases( 'Wooden doors' )['wooden door'] ), 'plural' );
+	T::same( $k::norm( 'Oak  CHAIR!' ), $k::norm( 'oak chair' ), 'norm' );
+	T::same( array( 'transactional', '' ), array( $k::intent( 'buy oak chair' ), $k::intent( 'oak chair' ) ), 'intent' );
+};
 
 foreach ( $tests as $name => $test ) {
 	T::$name = $name;

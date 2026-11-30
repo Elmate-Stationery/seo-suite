@@ -62,7 +62,7 @@ function seo_suite_uninstall_site() {
 			$admin->remove_cap( $cap );
 		}
 	}
-	foreach ( array( 'seo_suite_ai_tick', 'seo_suite_indexnow', 'seo_suite_evidence', 'seo_suite_urgent_mail' ) as $hook ) {
+	foreach ( array( 'seo_suite_ai_tick', 'seo_suite_indexnow', 'seo_suite_evidence', 'seo_suite_urgent_mail', 'seo_suite_crawl', 'seo_suite_crawl_now' ) as $hook ) {
 		wp_clear_scheduled_hook( $hook );
 	}
 	remove_role( 'seo_manager' );

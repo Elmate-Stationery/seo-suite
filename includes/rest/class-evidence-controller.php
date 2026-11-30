@@ -104,10 +104,10 @@ final class Evidence_Controller {
 			return $url;
 		}
 		if ( ! Gsc::configured() ) {
-			return new WP_Error( 'seo_suite_gsc_off', __( 'Search Console is not connected.', 'seo-suite' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'seo_suite_gsc_off', __( 'Search Console is not connected.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
 		if ( Index_Status::left() < 1 ) {
-			return new WP_Error( 'seo_suite_index_limit', __( 'The daily limit of index checks is used up.', 'seo-suite' ), array( 'status' => 429 ) );
+			return new \WP_Error( 'seo_suite_index_limit', __( 'The daily limit of index checks is used up.', 'seo-suite' ), array( 'status' => 429 ) );
 		}
 		$row = Index_Status::check( $url );
 		return is_wp_error( $row ) ? $row : Index_Status::present( $row );
