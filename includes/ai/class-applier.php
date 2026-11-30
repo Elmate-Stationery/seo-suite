@@ -129,6 +129,26 @@ final class Applier {
 		return $result;
 	}
 
+	/**
+	 * Save page content prepared by another part of the plugin (already limited to safe tags).
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function put_content( $post_id, $content ) {
+		self::fresh( $post_id );
+		self::$busy = true;
+		$result     = self::save_content( $post_id, $content );
+		self::$busy = false;
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		if ( function_exists( 'wc_delete_product_transients' ) && 'product' === get_post_type( $post_id ) ) {
+			wc_delete_product_transients( $post_id );
+		}
+		self::refresh( $post_id );
+		return true;
+	}
+
 	private static function unquote( $value ) {
 		$q = substr( $value, 0, 1 );
 		return ( '"' === $q || "'" === $q ) ? substr( $value, 1, -1 ) : $value;

@@ -338,7 +338,7 @@
 					if ( window.confirm( __( 'Put the previous values back?' ) ) ) { post( 'ai/proposals/' + p.id + '/revert', {} ); }
 				} ) );
 			}
-			if ( [ 'failed', 'skipped', 'rejected', 'outdated', 'replaced' ].indexOf( p.status ) !== -1 ) {
+			if ( [ 'failed', 'skipped', 'rejected', 'outdated', 'replaced' ].indexOf( p.status ) !== -1 && cfg.manage ) {
 				actions.appendChild( btn( __( 'Try again' ), 'seo-button--secondary', function () {
 					statusEl( msg, __( 'Queued.' ), 'ok' );
 					api( 'ai/proposals/' + p.id + '/requeue', 'POST', {} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } );

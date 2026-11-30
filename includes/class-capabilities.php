@@ -15,9 +15,10 @@ final class Capabilities {
 	const BULK      = 'seo_bulk_edit';
 	const REDIRECTS = 'seo_manage_redirects';
 	const ADVANCED  = 'seo_edit_advanced_meta';
+	const REVIEW    = 'seo_review_content';
 
 	public static function all() {
-		return array( self::MANAGE, self::BULK, self::REDIRECTS, self::ADVANCED );
+		return array( self::MANAGE, self::BULK, self::REDIRECTS, self::ADVANCED, self::REVIEW );
 	}
 
 	public static function register() {
@@ -51,9 +52,15 @@ final class Capabilities {
 		$editor[ self::BULK ]     = true;
 		$editor[ self::ADVANCED ] = true;
 
+		// Works on suggestions and drafts, without the settings.
+		$reviewer                 = $content_caps;
+		$reviewer[ self::REVIEW ] = true;
+		$editor[ self::REVIEW ]   = true;
+
 		$roles = array(
 			'seo_manager' => array( __( 'SEO Manager', 'seo-suite' ), $manager ),
 			'seo_editor'  => array( __( 'SEO Editor', 'seo-suite' ), $editor ),
+			'seo_reviewer' => array( __( 'SEO Reviewer', 'seo-suite' ), $reviewer ),
 		);
 		foreach ( $roles as $slug => $def ) {
 			$role = get_role( $slug );
@@ -77,5 +84,6 @@ final class Capabilities {
 		}
 		remove_role( 'seo_manager' );
 		remove_role( 'seo_editor' );
+		remove_role( 'seo_reviewer' );
 	}
 }

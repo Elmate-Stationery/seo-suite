@@ -19,6 +19,7 @@ final class Agent {
 		'insights' => 'ai-insights',
 		'results'  => 'ai-results',
 		'competitors' => 'ai-competitors',
+		'content'     => 'ai-content',
 	);
 
 	public function register() {
@@ -44,6 +45,9 @@ final class Agent {
 		wp_set_script_translations( 'seo-suite-ai-agent', 'seo-suite' );
 		// phpcs:ignore WordPress.Security.NonceVerification
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+		if ( '' === $tab && ! current_user_can( Capabilities::MANAGE ) ) {
+			$tab = 'content';
+		}
 		if ( isset( self::SCREENS[ $tab ] ) ) {
 			wp_enqueue_script( 'seo-suite-ai-kit', SEO_SUITE_URL . 'assets/js/ai-kit.js', array( 'seo-suite-ai-agent', 'wp-i18n' ), SEO_SUITE_VERSION, true );
 			wp_enqueue_script( 'seo-suite-' . self::SCREENS[ $tab ], SEO_SUITE_URL . 'assets/js/' . self::SCREENS[ $tab ] . '.js', array( 'seo-suite-ai-kit', 'wp-i18n' ), SEO_SUITE_VERSION, true );

@@ -32,7 +32,7 @@ final class Menu {
 			'tools'        => array( self::SLUG . '-tools', __( 'Tools', 'seo-suite' ), Capabilities::MANAGE ),
 			'redirects'    => array( self::SLUG . '-redirects', __( 'Redirects', 'seo-suite' ), Capabilities::REDIRECTS ),
 			'bulk-editor'  => array( self::SLUG . '-bulk-editor', __( 'Bulk editor', 'seo-suite' ), Capabilities::BULK ),
-			'ai-agent'     => array( self::SLUG . '-ai-agent', __( 'AI Agent', 'seo-suite' ), Capabilities::MANAGE ),
+			'ai-agent'     => array( self::SLUG . '-ai-agent', __( 'AI Agent', 'seo-suite' ), current_user_can( Capabilities::MANAGE ) ? Capabilities::MANAGE : Capabilities::REVIEW ),
 			'support'      => array( self::SLUG . '-support', __( 'Support', 'seo-suite' ), Capabilities::MANAGE ),
 		);
 	}
@@ -45,7 +45,7 @@ final class Menu {
 
 	public function add_menus() {
 		$top_cap = Capabilities::MANAGE;
-		foreach ( array( Capabilities::MANAGE, Capabilities::BULK, Capabilities::REDIRECTS ) as $cap ) {
+		foreach ( array( Capabilities::MANAGE, Capabilities::BULK, Capabilities::REDIRECTS, Capabilities::REVIEW ) as $cap ) {
 			if ( current_user_can( $cap ) ) {
 				$top_cap = $cap;
 				break;
@@ -101,8 +101,10 @@ final class Menu {
 			// Users with only a narrower SEO capability land on their own tool.
 			if ( current_user_can( Capabilities::BULK ) ) {
 				$this->render_bulk_editor();
-			} else {
+			} elseif ( current_user_can( Capabilities::REDIRECTS ) ) {
 				$this->render_redirects();
+			} else {
+				$this->render_ai_agent();
 			}
 			return;
 		}
@@ -174,10 +176,11 @@ final class Menu {
 	}
 
 	public function render_ai_agent() {
+		$all = current_user_can( Capabilities::MANAGE );
 		View::render(
 			'ai-agent',
 			array(
-				'tab' => self::arg( 'tab', array_merge( array( 'dashboard', 'review', 'research', 'settings', 'log' ), array_keys( \SEO_Suite\AI\Agent::SCREENS ) ), 'dashboard' ),
+				'tab' => $all ? self::arg( 'tab', array_merge( array( 'dashboard', 'review', 'research', 'settings', 'log' ), array_keys( \SEO_Suite\AI\Agent::SCREENS ) ), 'dashboard' ) : self::arg( 'tab', array( 'content', 'review' ), 'content' ),
 			)
 		);
 	}

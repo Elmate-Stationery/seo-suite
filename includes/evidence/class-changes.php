@@ -139,6 +139,12 @@ final class Changes {
 		$wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET reverted_at = %s, measure = 0, stable_until = NULL, next_check = NULL WHERE proposal_id = %d AND reverted_at IS NULL", gmdate( 'Y-m-d H:i:s' ), (int) $proposal_id ) );
 	}
 
+	/** Take back one recorded change. */
+	public static function undo( $id ) {
+		global $wpdb;
+		$wpdb->update( self::t(), array( 'reverted_at' => gmdate( 'Y-m-d H:i:s' ), 'measure' => 0, 'stable_until' => null, 'next_check' => null ), array( 'id' => (int) $id ) ); // phpcs:ignore WordPress.DB
+	}
+
 	/* Other changes --------------------------------------------------------- */
 
 	/** The change tracker reports only meaningful changes, never typos or stock counts. */

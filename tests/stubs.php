@@ -136,6 +136,9 @@ define( 'SEO_SUITE_VERSION', 'test' );
 				}
 				return null;
 			}
+			if ( false !== strpos( $sql, 'wp_seo_briefs' ) ) {
+				return null;
+			}
 			if ( preg_match( '/FROM `wp_seo_ai_proposals` WHERE id = (\d+)/', $sql, $m ) ) {
 				return isset( $this->p()[ $m[1] ] ) ? $this->p()[ $m[1] ] : null;
 			}

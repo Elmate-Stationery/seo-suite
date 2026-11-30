@@ -31,6 +31,11 @@ final class AI_Controller {
 		return current_user_can( Capabilities::MANAGE );
 	}
 
+	/** Reviewers decide about suggestions, page by page (edit rights are checked again for each page). */
+	public function can_review() {
+		return current_user_can( Capabilities::MANAGE ) || current_user_can( Capabilities::REVIEW );
+	}
+
 	public function can_use( \WP_REST_Request $r ) {
 		$id = (int) $r->get_param( 'post_id' );
 		return current_user_can( Capabilities::BULK ) && ( ! $id || current_user_can( 'edit_post', $id ) );
@@ -39,6 +44,7 @@ final class AI_Controller {
 	public function routes() {
 		$m = array( $this, 'can_manage' );
 		$u = array( $this, 'can_use' );
+		$v = array( $this, 'can_review' );
 		$r = static function ( $path, $methods, $cb, $perm ) {
 			register_rest_route( self::NS, $path, array( 'methods' => $methods, 'callback' => $cb, 'permission_callback' => $perm ) );
 		};
@@ -50,10 +56,10 @@ final class AI_Controller {
 		$r( '/ai/estimate', 'GET', array( $this, 'estimate' ), $m );
 		$r( '/ai/queue/run', 'POST', array( $this, 'run' ), $m );
 		$r( '/ai/queue/resume', 'POST', array( $this, 'resume' ), $m );
-		$r( '/ai/proposals', 'GET', array( $this, 'proposals' ), $m );
-		$r( '/ai/proposals/(?P<id>\d+)/apply', 'POST', array( $this, 'apply' ), $m );
-		$r( '/ai/proposals/(?P<id>\d+)/reject', 'POST', array( $this, 'reject' ), $m );
-		$r( '/ai/proposals/(?P<id>\d+)/revert', 'POST', array( $this, 'revert' ), $m );
+		$r( '/ai/proposals', 'GET', array( $this, 'proposals' ), $v );
+		$r( '/ai/proposals/(?P<id>\d+)/apply', 'POST', array( $this, 'apply' ), $v );
+		$r( '/ai/proposals/(?P<id>\d+)/reject', 'POST', array( $this, 'reject' ), $v );
+		$r( '/ai/proposals/(?P<id>\d+)/revert', 'POST', array( $this, 'revert' ), $v );
 		$r( '/ai/proposals/(?P<id>\d+)/requeue', 'POST', array( $this, 'requeue' ), $m );
 		$r( '/ai/apply-safe', 'POST', array( $this, 'apply_safe' ), $m );
 		$r( '/ai/log', 'GET', array( $this, 'log' ), $m );

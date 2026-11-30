@@ -78,7 +78,7 @@ final class Stability {
 		$s = self::state( $type, $id );
 		$l = $s ? (int) $s['protection'] : 0;
 		$w = $s ? $s['protect_why'] : '';
-		if ( $l < 1 && 'post' === $type && Meta::post( $id, 'is_cornerstone' ) ) {
+		if ( $l < 1 && 'post' === $type && Meta::post( $id, 'cornerstone' ) ) {
 			return array( 'level' => 1, 'why' => __( 'Cornerstone content', 'seo-suite' ) );
 		}
 		return array( 'level' => $l, 'why' => $w );
@@ -148,6 +148,9 @@ final class Stability {
 		foreach ( $keys as $k ) {
 			if ( in_array( $k, array( 'post:post_content', 'term:description' ), true ) ) {
 				return 'rewrite';
+			}
+			if ( 'content:new' === $k ) {
+				return 'new';
 			}
 			if ( 'content:expand' === $k || 'faq:append' === $k || 'post:post_excerpt' === $k ) {
 				$out = 'content';

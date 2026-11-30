@@ -22,7 +22,7 @@ final class Optimizer {
 	const MAX_IMAGES = 6;
 
 	/** Stored with every suggestion. Change it whenever the prompt changes. */
-	const PROMPT_VERSION = '2026-11';
+	const PROMPT_VERSION = '2026-12';
 
 	/* Eligibility --------------------------------------------------------- */
 
@@ -371,6 +371,23 @@ final class Optimizer {
 
 	/* Prompts ------------------------------------------------------------- */
 
+	/** Additional keyphrases, synonyms and the brief of a page. */
+	public static function related_phrases( $post_id ) {
+		$out = array();
+		foreach ( (array) json_decode( (string) Meta::post( $post_id, 'extra_kw' ), true ) as $r ) {
+			if ( is_array( $r ) ) {
+				$out[] = isset( $r['keyword'] ) ? $r['keyword'] : '';
+				$out   = array_merge( $out, explode( ',', isset( $r['synonyms'] ) ? $r['synonyms'] : '' ) );
+			}
+		}
+		$out   = array_merge( $out, explode( ',', (string) Meta::post( $post_id, 'kw_synonyms' ) ) );
+		$brief = \SEO_Suite\Content\Briefs::of( 'post', $post_id );
+		if ( $brief ) {
+			$out = array_merge( $out, $brief['data']['secondary'], $brief['data']['related'] );
+		}
+		return array_slice( \SEO_Suite\Content\Briefs::phrases( $out, 12, array( (string) Meta::post( $post_id, 'focuskw' ) ) ), 0, 12 );
+	}
+
 	private static function title_budget() {
 		if ( ! Settings::get( 'append_site_name' ) ) {
 			return 60;
@@ -484,6 +501,10 @@ final class Optimizer {
 		$out .= 'Current SEO title: ' . (string) Meta::post( $post->ID, 'title' ) . "\n";
 		$out .= 'Current meta description: ' . (string) Meta::post( $post->ID, 'metadesc' ) . "\n";
 		$out .= 'Current focus keyphrase: ' . (string) Meta::post( $post->ID, 'focuskw' ) . "\n";
+		$also = self::related_phrases( $post->ID );
+		if ( $also ) {
+			$out .= 'Related keyphrases chosen by the site owner (use one only where it reads naturally, never as a list): ' . implode( ', ', $also ) . "\n";
+		}
 		if ( '' !== trim( (string) $post->post_excerpt ) ) {
 			$out .= 'Current excerpt: ' . Text::truncate( $post->post_excerpt, 400 ) . "\n";
 		}

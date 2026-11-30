@@ -665,6 +665,16 @@ $tests['competitor phrases are observed, grouped and never scored'] = static fun
 	T::same( array( 'transactional', '' ), array( $k::intent( 'buy oak chair' ), $k::intent( 'oak chair' ) ), 'intent' );
 };
 
+$tests['content checks find numbers, stuffing and shared text'] = static function () {
+	$c = 'SEO_Suite\Content\Checks';
+	T::same( array( '1200', '3.5' ), $c::numbers( 'From 1,200 pieces and 3.50 m' ), 'numbers written the same way' );
+	T::same( array( '25' ), $c::numbers( '২৫ টাকা' ), 'Bengali digits' );
+	T::same( array( '12' ), array_map( 'strval', array_keys( $c::loose_numbers( '<p>Seats 4.</p><p>Up to 12 people.</p>', 'Seats 4' ) ) ), 'only the unknown number' );
+	T::same( 3, $c::density( 'Oak tables. An oak table! oak tables.', 'oak table' )['n'], 'plural counted' );
+	T::same( '', $c::shared_run( 'one two three four', 'one two three five', 4 ), 'no shared run' );
+	T::same( 'one two three four', $c::shared_run( 'zero one two three four', 'One two, three four five', 4 ), 'shared run found' );
+};
+
 foreach ( $tests as $name => $test ) {
 	T::$name = $name;
 	T::reset();

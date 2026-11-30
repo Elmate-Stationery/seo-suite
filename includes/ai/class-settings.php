@@ -63,6 +63,11 @@ final class Settings {
 			'alert_digest'     => 'weekly',
 			'monthly_budget'   => '',
 			'ai_prices'        => '',
+			'words_post'       => 300,
+			'words_page'       => 150,
+			'words_product'    => 80,
+			'words_term'       => 50,
+			'content_per_day'  => 5,
 		);
 	}
 
@@ -142,6 +147,12 @@ final class Settings {
 			self::f( 'advanced', 'use_autocomplete', 'toggle', __( 'Use Google autocomplete suggestions in keyword research', 'seo-suite' ), __( 'Calls Google\'s public suggestion endpoint from your server.', 'seo-suite' ) ),
 			self::f( 'advanced', 'max_content_chars', 'number', __( 'Maximum page text sent to the AI (characters)', 'seo-suite' ), '', array( 'min' => 1000, 'max' => 20000 ) ),
 
+			self::f( 'content', 'words_post', 'number', __( 'A post is short below this number of words', 'seo-suite' ), __( 'Only used to sort the list. Length alone does not make a page good.', 'seo-suite' ), array( 'min' => 20, 'max' => 3000 ) ),
+			self::f( 'content', 'words_page', 'number', __( 'A page is short below', 'seo-suite' ), '', array( 'min' => 20, 'max' => 3000 ) ),
+			self::f( 'content', 'words_product', 'number', __( 'A product description is short below', 'seo-suite' ), '', array( 'min' => 20, 'max' => 3000 ) ),
+			self::f( 'content', 'words_term', 'number', __( 'A category description is short below', 'seo-suite' ), '', array( 'min' => 10, 'max' => 3000 ) ),
+			self::f( 'content', 'content_per_day', 'number', __( 'Pages that may receive new text per day', 'seo-suite' ), __( 'Publishing many AI-assisted texts at once can hurt a site. 0 = no limit.', 'seo-suite' ), array( 'min' => 0, 'max' => 100 ) ),
+
 			self::f( 'insights', 'gsc_site', 'text', __( 'Search Console property', 'seo-suite' ), __( 'Exactly as shown in Search Console, for example sc-domain:example.com or https://www.example.com/. Add the service account e-mail below as a user with "Full" permission on that property (Restricted is enough for search figures, but not for index checks).', 'seo-suite' ) ),
 			self::f( 'insights', 'inspect_limit', 'number', __( 'Index checks per day', 'seo-suite' ), __( 'Asks Google what it stores about your pages. Google allows 2,000 a day per property. 0 = off.', 'seo-suite' ), array( 'min' => 0, 'max' => 1000 ) ),
 			self::f( 'insights', 'alert_email', 'text', __( 'E-mail address for alerts', 'seo-suite' ), __( 'Leave empty for no e-mails. Separate several addresses with commas.', 'seo-suite' ) ),
@@ -165,6 +176,7 @@ final class Settings {
 			'automation' => array( __( 'Automation', 'seo-suite' ), '' ),
 			'scope'      => array( __( 'What the agent may change', 'seo-suite' ), '' ),
 			'voice'      => array( __( 'Brand and language', 'seo-suite' ), '' ),
+			'content'    => array( __( 'Content', 'seo-suite' ), __( 'Finding pages with little or no text, and writing drafts for them.', 'seo-suite' ) ),
 			'advanced'   => array( __( 'Advanced', 'seo-suite' ), '' ),
 			'insights'   => array( __( 'Search Console and external agents', 'seo-suite' ), __( 'Optional. Unlocks opportunity finder, content decay, cannibalization and title tests (Search Console) and the MCP endpoint for external agents.', 'seo-suite' ) ),
 		);

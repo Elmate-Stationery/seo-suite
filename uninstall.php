@@ -58,15 +58,16 @@ function seo_suite_uninstall_site() {
 
 	$admin = get_role( 'administrator' );
 	if ( $admin ) {
-		foreach ( array( 'seo_manage_options', 'seo_bulk_edit', 'seo_manage_redirects', 'seo_edit_advanced_meta' ) as $cap ) {
+		foreach ( array( 'seo_manage_options', 'seo_bulk_edit', 'seo_manage_redirects', 'seo_edit_advanced_meta', 'seo_review_content' ) as $cap ) {
 			$admin->remove_cap( $cap );
 		}
 	}
-	foreach ( array( 'seo_suite_ai_tick', 'seo_suite_indexnow', 'seo_suite_evidence', 'seo_suite_urgent_mail', 'seo_suite_crawl', 'seo_suite_crawl_now' ) as $hook ) {
+	foreach ( array( 'seo_suite_ai_tick', 'seo_suite_indexnow', 'seo_suite_evidence', 'seo_suite_urgent_mail', 'seo_suite_crawl', 'seo_suite_crawl_now', 'seo_suite_content_run' ) as $hook ) {
 		wp_clear_scheduled_hook( $hook );
 	}
 	remove_role( 'seo_manager' );
 	remove_role( 'seo_editor' );
+	remove_role( 'seo_reviewer' );
 }
 
 if ( is_multisite() ) {
