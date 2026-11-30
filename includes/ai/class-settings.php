@@ -63,6 +63,7 @@ final class Settings {
 			'alert_digest'     => 'weekly',
 			'monthly_budget'   => '',
 			'ai_prices'        => '',
+			'check_external'   => false,
 			'words_post'       => 300,
 			'words_page'       => 150,
 			'words_product'    => 80,
@@ -155,6 +156,7 @@ final class Settings {
 
 			self::f( 'insights', 'gsc_site', 'text', __( 'Search Console property', 'seo-suite' ), __( 'Exactly as shown in Search Console, for example sc-domain:example.com or https://www.example.com/. Add the service account e-mail below as a user with "Full" permission on that property (Restricted is enough for search figures, but not for index checks).', 'seo-suite' ) ),
 			self::f( 'insights', 'inspect_limit', 'number', __( 'Index checks per day', 'seo-suite' ), __( 'Asks Google what it stores about your pages. Google allows 2,000 a day per property. 0 = off.', 'seo-suite' ), array( 'min' => 0, 'max' => 1000 ) ),
+			self::f( 'content', 'check_external', 'toggle', __( 'Check links to other websites', 'seo-suite' ), __( 'Asks a few linked websites per hour whether the page still exists. Off = only your own links are checked.', 'seo-suite' ) ),
 			self::f( 'insights', 'alert_email', 'text', __( 'E-mail address for alerts', 'seo-suite' ), __( 'Leave empty for no e-mails. Separate several addresses with commas.', 'seo-suite' ) ),
 			self::f( 'insights', 'alert_digest', 'select', __( 'Alert summary', 'seo-suite' ), '', array( 'options' => array( 'off' => __( 'Only urgent alerts', 'seo-suite' ), 'daily' => __( 'Daily', 'seo-suite' ), 'weekly' => __( 'Weekly', 'seo-suite' ) ) ) ),
 			self::f( 'insights', 'enable_mcp', 'toggle', __( 'Enable the agent (MCP) endpoint', 'seo-suite' ), __( 'Lets an external AI agent read SEO data and propose changes. Proposals always wait in your review queue. Requires a user with SEO Suite manager rights and a WordPress Application Password.', 'seo-suite' ) ),

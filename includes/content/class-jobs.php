@@ -667,7 +667,7 @@ final class Jobs {
 		}
 	}
 
-	private static function save_term( $id, $tax, $html ) {
+	public static function save_term( $id, $tax, $html ) {
 		// The categories form strips HTML for everybody; only tags allowed in posts are saved here.
 		$had = has_filter( 'pre_term_description', 'wp_filter_kses' );
 		if ( false !== $had ) {

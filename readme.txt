@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.10.0
+Stable tag: 0.11.0
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -25,6 +25,13 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 0.11.0 =
+* Links: links in categories, short descriptions and page builders are read too, with their text and place. Drafts and nofollow links no longer count.
+* Pages without links: menus, front page and shop pages are no longer named as orphans; category lists are shown beside each page.
+* Suggested links with their reason, from keyphrases, titles and real searches (no AI). Added to the text only after approval, taken back exactly.
+* Broken, removed, redirected and hidden link targets are found from the database; checking other websites is optional.
+* After a page moved, old links can be pointed to the new address, one by one or everywhere, with undo.
 
 = 0.10.0 =
 * Categories: the AI suggests SEO title, description and keyphrase from the real items, always for review. Statements no item supports are named beside the suggestion.

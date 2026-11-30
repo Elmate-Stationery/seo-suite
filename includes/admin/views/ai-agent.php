@@ -31,6 +31,7 @@ View::render(
 			array( 'key' => 'dashboard', 'label' => __( 'Dashboard', 'seo-suite' ), 'url' => Menu::url( 'ai-agent' ) ),
 			array( 'key' => 'review', 'label' => __( 'Review queue', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'review' ) ), 'badge' => $pending ? (string) $pending : '' ),
 			array( 'key' => 'content', 'label' => __( 'Content', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'content' ) ), 'badge' => $drafts ? (string) $drafts : '' ),
+			array( 'key' => 'links', 'label' => __( 'Links', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'links' ) ) ),
 			array( 'key' => 'insights', 'label' => __( 'Insights & tools', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'insights' ) ) ),
 			array( 'key' => 'research', 'label' => __( 'Keywords & competitors', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'research' ) ) ),
 			array( 'key' => 'competitors', 'label' => __( 'Competitors', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'competitors' ) ), 'badge' => \SEO_Suite\Evidence\Alerts::open( 'competitor' ) ? (string) \SEO_Suite\Evidence\Alerts::open( 'competitor' ) : '' ),
@@ -38,7 +39,7 @@ View::render(
 			array( 'key' => 'settings', 'label' => __( 'Settings', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'settings' ) ) ),
 			array( 'key' => 'log', 'label' => __( 'Activity log', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'log' ) ) ),
 		), static function ( $i ) use ( $manage ) {
-			return $manage || in_array( $i['key'], array( 'content', 'review' ), true );
+			return $manage || in_array( $i['key'], array( 'content', 'links', 'review' ), true );
 		} ) ),
 	)
 );

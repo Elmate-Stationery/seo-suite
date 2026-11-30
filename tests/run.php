@@ -9,6 +9,7 @@
 
 // phpcs:ignoreFile
 
+use SEO_Suite\Content\Link_Editor;
 use SEO_Suite\Evidence\Decisions;
 use SEO_Suite\Evidence\Diagnosis;
 use SEO_Suite\AI\Applier;
@@ -719,6 +720,27 @@ $tests['one next step, most important first'] = static function () {
 	T::same( 'leave', $do( array( 'protected' => 'Strong page', 'evidence' => 'position' ) ), 'protected' );
 	T::same( 'leave', $do( array( 'excluded' => 'Left out', 'index' => 'x' ) ), 'excluded' );
 };
+
+	$tests['a link goes only into readable text'] = static function () {
+		$html = '<h2>Oak dining table</h2><!-- wp:html --><p>oak dining table</p><!-- /wp:html --><!-- wp:paragraph --><p>See <a href="/x">oak dining table</a> [x a="oak dining table"] and every Oak&nbsp;dining table we make.</p><!-- /wp:paragraph -->';
+		$r    = Link_Editor::insert( $html, 'oak dining table', 'https://e.test/t/' );
+		T::same( 'Oak&nbsp;dining table', $r['anchor'], 'first free place, written as it is' );
+		T::ok( false !== strpos( $r['html'], 'every <a href="https://e.test/t/">Oak&nbsp;dining table</a> we make' ), 'in place' );
+		T::same( $html, Link_Editor::remove( $r['html'], $r['link'], $r['anchor'] ), 'undo is exact' );
+		T::same( null, Link_Editor::remove( $html, $r['link'], $r['anchor'] ), 'nothing to take back' );
+		T::same( null, Link_Editor::find( '<p>oak dining tables</p>', 'oak dining table' ), 'whole words only' );
+		T::same( null, Link_Editor::find( '<pre>oak dining table</pre>', 'oak dining table' ), 'not in code' );
+		T::ok( null !== Link_Editor::find( '<p>Men’s bed &amp; bath sets</p>', "men's bed & bath" ), 'apostrophes and ampersands' );
+	};
+	$tests['an old link address is replaced and nothing else'] = static function () {
+		$home = home_url( '/' );
+		$html = '<a class="b" href="/old/#top">A</a> <a href="' . $home . 'old/">B</a> <a href="/older/">C</a> /old/';
+		$r    = Link_Editor::readdress( $html, rtrim( $home, '/' ) . '/old/', $home . 'new/' );
+		T::same( 1, $r['n'], 'only this spelling' );
+		T::ok( false !== strpos( $r['html'], '<a href="' . $home . 'new/">B</a>' ) && false !== strpos( $r['html'], '/older/' ), 'others stay' );
+		$r = Link_Editor::readdress( $html, rtrim( $home, '/' ) . '/old/#top', $home . 'new/' );
+		T::ok( false !== strpos( $r['html'], $home . 'new/#top' ), 'fragment stays' );
+	};
 
 foreach ( $tests as $name => $test ) {
 	T::$name = $name;

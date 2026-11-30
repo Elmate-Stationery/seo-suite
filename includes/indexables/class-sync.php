@@ -47,6 +47,7 @@ final class Sync {
 
 	public function on_term_deleted( $term_id, $tt_id, $taxonomy ) {
 		Repository::delete( 'term', $term_id );
+		Link_Tracker::remove( 'term', $term_id );
 		do_action( 'seo_suite_content_changed', 0 );
 	}
 

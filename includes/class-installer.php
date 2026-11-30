@@ -75,6 +75,11 @@ final class Installer {
 			Indexables\Link_Tracker::refresh_all();
 		}
 
+		// 0.11.0: links keep their text, place and state, and categories count as sources. Read them again in the background.
+		if ( $previous && version_compare( (string) $previous, '0.11.0', '<' ) ) {
+			Indexables\Link_Check::restart();
+		}
+
 		update_option( 'seo_suite_version', SEO_SUITE_VERSION, false );
 		update_option( 'seo_suite_flush_rewrite', 1, false );
 		if ( false === get_option( 'seo_suite_first_activated_on', false ) ) {

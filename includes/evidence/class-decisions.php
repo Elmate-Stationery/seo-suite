@@ -8,6 +8,7 @@
 namespace SEO_Suite\Evidence;
 
 use SEO_Suite\Content\Term_Watch;
+use SEO_Suite\Indexables\Link_Check;
 use SEO_Suite\Indexables\Repository;
 
 defined( 'ABSPATH' ) || exit;
@@ -112,7 +113,7 @@ final class Decisions {
 			}
 		} else {
 			$x = Repository::find( 'post', $id );
-			if ( $x && (int) get_option( 'page_on_front' ) !== $id ) {
+			if ( $x && ! in_array( $id, Link_Check::not_orphans(), true ) ) {
 				$f['incoming'] = (int) $x['incoming_link_count'];
 			}
 		}

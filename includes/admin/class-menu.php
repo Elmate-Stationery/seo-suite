@@ -180,7 +180,7 @@ final class Menu {
 		View::render(
 			'ai-agent',
 			array(
-				'tab' => $all ? self::arg( 'tab', array_merge( array( 'dashboard', 'review', 'research', 'settings', 'log' ), array_keys( \SEO_Suite\AI\Agent::SCREENS ) ), 'dashboard' ) : self::arg( 'tab', array( 'content', 'review' ), 'content' ),
+				'tab' => $all ? self::arg( 'tab', array_merge( array( 'dashboard', 'review', 'research', 'settings', 'log' ), array_keys( \SEO_Suite\AI\Agent::SCREENS ) ), 'dashboard' ) : self::arg( 'tab', array( 'content', 'links', 'review' ), 'content' ),
 			)
 		);
 	}

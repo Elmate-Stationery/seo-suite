@@ -12,7 +12,7 @@ defined( 'ABSPATH' ) || exit;
 final class Database {
 
 	/** Bump when the schema changes. */
-	const VERSION = '6';
+	const VERSION = '7';
 
 	/** Base tables; the rest come from Database_Tables. Final name is {$wpdb->prefix}seo_{slug}. */
 	const TABLES = array(
@@ -138,9 +138,17 @@ final class Database {
 		$sql[] = "CREATE TABLE {$t['links']} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   url varchar(255) NOT NULL,
+  source_type varchar(5) NOT NULL DEFAULT 'post',
   post_id bigint(20) unsigned NOT NULL,
   target_post_id bigint(20) unsigned NOT NULL,
+  target_term_id bigint(20) unsigned NOT NULL DEFAULT 0,
   type varchar(8) NOT NULL,
+  anchor varchar(255) NOT NULL DEFAULT '',
+  place varchar(10) NOT NULL DEFAULT '',
+  nofollow tinyint(1) NOT NULL DEFAULT 0,
+  state varchar(12) NOT NULL DEFAULT '',
+  state_to varchar(255) NOT NULL DEFAULT '',
+  checked_at datetime DEFAULT NULL,
   indexable_id int(11) unsigned DEFAULT NULL,
   target_indexable_id int(11) unsigned DEFAULT NULL,
   height int(11) unsigned DEFAULT NULL,
@@ -150,6 +158,11 @@ final class Database {
   region varchar(32) DEFAULT NULL,
   PRIMARY KEY  (id),
   KEY link_direction (post_id,type),
+  KEY target_post (target_post_id),
+  KEY target_term (target_term_id),
+  KEY url (url(100)),
+  KEY state (state),
+  KEY checked_at (checked_at),
   KEY indexable_link_direction (indexable_id,type)
 ) $c;";
 

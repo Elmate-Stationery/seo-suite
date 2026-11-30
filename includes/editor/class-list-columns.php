@@ -239,7 +239,7 @@ final class List_Columns {
 		global $wpdb;
 		$t = Database::table( 'indexables' );
 		$clauses['join']  .= " INNER JOIN `{$t}` seo_ix ON seo_ix.object_id = {$wpdb->posts}.ID AND seo_ix.object_type = 'post'";
-		$clauses['where'] .= ' AND seo_ix.incoming_link_count = 0';
+		$clauses['where'] .= ' AND seo_ix.incoming_link_count = 0 AND seo_ix.is_public = 1 AND ' . $wpdb->posts . '.ID NOT IN (' . implode( ',', array_map( 'intval', \SEO_Suite\Indexables\Link_Check::not_orphans() ) ) . ')';
 		return $clauses;
 	}
 }

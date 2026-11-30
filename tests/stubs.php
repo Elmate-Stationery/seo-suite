@@ -312,3 +312,12 @@ namespace SEO_Suite\AI {
 	/** Retries wait between attempts; tests record the wait instead. */
 	function sleep( $seconds ) { $GLOBALS['slept'][] = $seconds; }
 }
+namespace {
+	function wp_html_split( $s ) { return preg_split( '/(<!--.*?-->|<[^>]*>)/s', $s, -1, PREG_SPLIT_DELIM_CAPTURE ); }
+	if ( ! function_exists( 'home_url' ) ) {
+		function home_url( $p = '' ) { return 'https://example.test' . $p; }
+	}
+	if ( ! function_exists( 'esc_url' ) ) {
+		function esc_url( $u ) { return $u; }
+	}
+}

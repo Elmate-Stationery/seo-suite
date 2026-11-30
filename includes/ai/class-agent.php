@@ -20,6 +20,7 @@ final class Agent {
 		'results'  => 'ai-results',
 		'competitors' => 'ai-competitors',
 		'content'     => 'ai-content',
+		'links'       => 'ai-links',
 	);
 
 	public function register() {
