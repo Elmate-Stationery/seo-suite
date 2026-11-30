@@ -25,7 +25,29 @@ final class Metabox {
 		add_meta_box( 'seo-suite-ai', __( 'AI SEO Agent', 'seo-suite' ), array( __CLASS__, 'render' ), $post_type, 'normal', 'default' );
 	}
 
+	/** What is known about this page: index status and protection. Observed values only. */
+	private static function facts( $post ) {
+		if ( 'publish' !== $post->post_status || ! current_user_can( Capabilities::MANAGE ) ) {
+			return;
+		}
+		$s = \SEO_Suite\Evidence\Index_Status::of( 'post', $post->ID );
+		echo '<p><strong>' . esc_html__( 'Google index:', 'seo-suite' ) . '</strong> ' . esc_html( $s ? $s['label'] : __( 'Not checked yet', 'seo-suite' ) );
+		if ( $s && '' !== $s['checked_at'] ) {
+			/* translators: %s: date */
+			echo ' &ndash; ' . esc_html( sprintf( __( 'checked %s', 'seo-suite' ), substr( $s['checked_at'], 0, 10 ) ) );
+		}
+		if ( '' !== (string) Settings::get( 'gsc_site' ) ) {
+			echo ' &ndash; <a href="' . esc_url( \SEO_Suite\Evidence\Index_Status::console_link( get_permalink( $post ) ) ) . '" target="_blank" rel="noopener">' . esc_html__( 'Open in Search Console', 'seo-suite' ) . '</a>';
+		}
+		echo '</p>';
+		$p = \SEO_Suite\Evidence\Stability::protection( 'post', $post->ID );
+		if ( $p['level'] ) {
+			echo '<p><strong>' . esc_html__( 'Protected page:', 'seo-suite' ) . '</strong> ' . esc_html( $p['why'] ) . '</p>';
+		}
+	}
+
 	public static function render( $post ) {
+		self::facts( $post );
 		if ( ! Settings::is_configured() ) {
 			echo '<p>' . esc_html__( 'Add an API key to let the AI suggest your SEO title, description and keyphrase.', 'seo-suite' );
 			if ( current_user_can( Capabilities::MANAGE ) ) {

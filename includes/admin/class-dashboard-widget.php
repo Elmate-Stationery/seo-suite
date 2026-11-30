@@ -60,6 +60,16 @@ final class Dashboard_Widget {
 			echo '<li><span class="seo-dot seo-dot--' . esc_attr( $k ) . '"></span>' . esc_html( $label ) . ': <strong>' . esc_html( number_format_i18n( isset( $c[ $k ] ) ? $c[ $k ] : 0 ) ) . '</strong></li>';
 		}
 		echo '</ul>';
+		if ( \SEO_Suite\AI\Gsc::configured() && \SEO_Suite\Database::all_tables_exist() ) {
+			$o = \SEO_Suite\Evidence\Index_Status::overview( '', 1, 1 );
+			$l = \SEO_Suite\Evidence\Index_Status::labels();
+			echo '<p><strong>' . esc_html__( 'Google index (checked pages):', 'seo-suite' ) . '</strong> ';
+			$parts = array();
+			foreach ( $o['counts'] as $k => $n ) {
+				$parts[] = ( isset( $l[ $k ] ) ? $l[ $k ] : __( 'Not checked yet', 'seo-suite' ) ) . ': ' . number_format_i18n( $n );
+			}
+			echo esc_html( $parts ? implode( ', ', $parts ) : __( 'No data yet', 'seo-suite' ) ) . '</p>';
+		}
 		if ( $alerts ) {
 			echo '<p><strong>' . esc_html( sprintf( /* translators: %d: count. */ _n( '%d item needs your attention', '%d items need your attention', count( $alerts ), 'seo-suite' ), count( $alerts ) ) ) . '</strong> &ndash; <a href="' . esc_url( Menu::url( 'general', array( 'tab' => 'alerts' ) ) ) . '">' . esc_html__( 'Open alert center', 'seo-suite' ) . '</a></p>';
 		} else {

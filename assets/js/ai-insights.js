@@ -67,10 +67,10 @@
 	}
 
 	function startTest( post, msg ) {
-		if ( ! window.confirm( __( 'Start a 14-day title test? The AI writes a new SEO title that goes live now. You compare click-through rate afterwards and can revert.' ) ) ) { return; }
-		statusEl( msg, __( 'Starting test…' ) );
+		if ( ! window.confirm( __( 'The AI writes a new SEO title and puts it in the review queue. Nothing changes until you apply it; after that the effect is measured under "Results & indexing". Continue?' ) ) ) { return; }
+		statusEl( msg, __( 'Writing…' ) );
 		api( 'ai/insights/ab/start', 'POST', { post_id: post.post_id } ).then( function ( t ) {
-			statusEl( msg, fmt( 'Test started. New title: %s', t.new ), 'ok' );
+			statusEl( msg, fmt( 'Waiting in the review queue: %s', t.new ), 'ok' );
 		} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } );
 	}
 
@@ -91,10 +91,10 @@
 		root.appendChild( head );
 
 		if ( s.gsc ) {
-			loader( __( 'Opportunity finder' ), __( 'Pages with many impressions but a click-through rate well below what their position normally gets (last 28 days). "Potential" is a rough estimate from average CTR by position.' ), __( 'Find opportunities' ), 'ai/insights/opportunities', function ( out, rows, msg ) {
+			loader( __( 'Opportunity finder' ), __( 'Pages with many impressions but a click-through rate well below what this site itself gets at the same position (last 28 days). "Potential" compares with your own pages and is not a promise.' ), __( 'Find opportunities' ), 'ai/insights/opportunities', function ( out, rows, msg ) {
 				if ( ! rows.length ) { out.appendChild( note( __( 'No clear opportunities right now.' ), 'ok' ) ); return; }
 				selectable( out, msg, rows, [ __( 'Page' ), __( 'Impressions' ), __( 'CTR (expected)' ), __( 'Position' ), __( 'Top query' ), __( 'Potential clicks' ), '' ], function ( r ) {
-					return [ link( r ), r.impressions, r.ctr + '% (' + r.expected + '%)', r.position, r.top_query, '+' + r.potential, btn( __( 'Title test' ), 'seo-button--secondary', function () { startTest( r, msg ); } ) ];
+					return [ link( r ), r.impressions, r.ctr + '% (' + r.expected + '%)', r.position, r.top_query, '+' + r.potential, btn( __( 'Suggest a title' ), 'seo-button--secondary', function () { startTest( r, msg ); } ) ];
 				}, function ( r ) { return r.top_query; } );
 			} );
 
@@ -116,14 +116,14 @@
 		} );
 
 		if ( s.gsc ) {
-			var tc = card( __( 'Title tests' ), __( 'A before/after comparison, not a controlled experiment: the new title runs for 14 days and is compared with the 14 days before it (Search Console data lags about 3 days). Needs at least 100 impressions in both periods.' ) );
+			var tc = card( __( 'Title tests' ), __( 'Older tests that are still running. New titles are suggested in the review queue and measured under "Results & indexing".' ) );
 			var tout = h( 'div' );
 			var tmsg = msgEl();
 			var tl = btn( __( 'Show tests' ), 'seo-button--primary', function () {
 				busy( tl, true ); tout.textContent = ''; statusEl( tmsg, __( 'Loading…' ) );
 				api( 'ai/insights/ab' ).then( function ( d ) {
 					statusEl( tmsg, '', 'ok' );
-					if ( ! d.items.length ) { tout.appendChild( h( 'p', { text: __( 'No tests yet. Start one from the Opportunity finder.' ) } ) ); return; }
+					if ( ! d.items.length ) { tout.appendChild( h( 'p', { text: __( 'No older tests.' ) } ) ); return; }
 					var VERDICT = { better: 'Better CTR', worse: 'Worse CTR', inconclusive: 'No clear change', not_enough_data: 'Not enough data' };
 					tout.appendChild( grid( [ __( 'Page' ), __( 'Started' ), __( 'Old title' ), __( 'New title' ), __( 'CTR before → after' ), __( 'Status' ), '' ], d.items.map( function ( t ) {
 						var after = t.result ? ( Math.round( t.result.ctr * 1000 ) / 10 ) + '%' : ( t.days_left ? fmt( '%d days left', t.days_left ) : '…' );

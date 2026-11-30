@@ -12,7 +12,7 @@ defined( 'ABSPATH' ) || exit;
 final class Database {
 
 	/** Bump when the schema changes. */
-	const VERSION = '3';
+	const VERSION = '4';
 
 	/** Table slugs. Final name is {$wpdb->prefix}seo_{slug}. */
 	const TABLES = array(
@@ -27,6 +27,16 @@ final class Database {
 		'ai_proposals',
 		'ai_log',
 		'indexnow',
+		'gsc_urls',
+		'gsc_daily',
+		'gsc_monthly',
+		'gsc_queries',
+		'index_status',
+		'item_state',
+		'changes',
+		'change_results',
+		'audit',
+		'alerts',
 	);
 
 	public static function table( $slug ) {
@@ -216,6 +226,7 @@ final class Database {
   created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   applied_at datetime DEFAULT NULL,
+  next_at datetime DEFAULT NULL,
   PRIMARY KEY  (id),
   KEY object_lookup (object_type,object_id),
   KEY status_created (status,created_at)
@@ -231,6 +242,8 @@ final class Database {
   tokens_out int(10) unsigned NOT NULL DEFAULT 0,
   ok tinyint(1) NOT NULL DEFAULT 1,
   error text,
+  cost double DEFAULT NULL,
+  mode varchar(16) NOT NULL DEFAULT '',
   created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY  (id),
   KEY created_at (created_at),
@@ -254,6 +267,10 @@ final class Database {
   KEY url_hash (url_hash),
   KEY status_next (status,next_at)
 ) $c;";
+
+		foreach ( Database_Tables::all() as $slug => $columns ) {
+			$sql[] = "CREATE TABLE {$t[$slug]} (\n  " . trim( $columns ) . "\n) $c;";
+		}
 
 		foreach ( $sql as $statement ) {
 			dbDelta( $statement );

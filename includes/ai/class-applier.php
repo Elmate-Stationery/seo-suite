@@ -246,9 +246,10 @@ final class Applier {
 	 * @param array      $edits   key => replacement text typed by the reviewer.
 	 * @param bool       $force   Overwrite even if the value changed since the proposal was made.
 	 * @param bool       $trusted Skip the capability check (background automation).
+	 * @param string     $reason  Why a protected or recently changed page is changed anyway.
 	 * @return array|\WP_Error
 	 */
-	public static function apply( $id, $keys = null, array $edits = array(), $force = false, $trusted = false ) {
+	public static function apply( $id, $keys = null, array $edits = array(), $force = false, $trusted = false, $reason = '' ) {
 		$row = Store::get( $id );
 		if ( ! $row ) {
 			return new \WP_Error( 'seo_suite_ai_missing', __( 'Proposal not found.', 'seo-suite' ), array( 'status' => 404 ) );
@@ -268,6 +269,9 @@ final class Applier {
 		// The page was rewritten since the AI read it: hold everything back until someone confirms.
 		$rewritten = ! $force && isset( $row['payload']['fp'] ) && 'major' === Fingerprint::compare( $row['payload']['fp'], Fingerprint::of( $post_id ) );
 		$alts    = array();
+		$done_now = array();
+		$overrode = false;
+		$reason   = $trusted ? '' : trim( (string) $reason );
 		$before  = self::current( 'post:post_content', $post_id );
 		if ( $force ) {
 			$open = null === $keys ? array( 'stale' ) : array( 'pending', 'stale' );
@@ -311,6 +315,14 @@ final class Applier {
 				// Revert must bring back what is being overwritten now.
 				$items[ $n ]['old'] = $current;
 			}
+			// Protected pages and pages whose last change is still being measured wait, or need a reason.
+			$hold = apply_filters( 'seo_suite_ai_hold', null, 'post', $post_id, $item['key'], '' === trim( $current ), $id );
+			if ( $hold && '' === $reason ) {
+				$items[ $n ]['held'] = $hold;
+				continue;
+			}
+			$overrode = $overrode || $hold;
+			unset( $items[ $n ]['held'] );
 			$done = self::write( $item['key'], $post_id, $new );
 			if ( is_wp_error( $done ) ) {
 				$items[ $n ]['status'] = 'failed';
@@ -326,6 +338,7 @@ final class Applier {
 			if ( 0 === strpos( $item['key'], 'alt:' ) ) {
 				$alts[ (int) substr( $item['key'], 4 ) ] = array( array( '', $current ), $stored );
 			}
+			$done_now[] = array_merge( $items[ $n ], array( 'old' => $current ) );
 			$applied++;
 		}
 
@@ -348,6 +361,11 @@ final class Applier {
 			self::refresh( $post_id );
 			self::fresh( $post_id );
 			$payload['fp'] = Fingerprint::of( $post_id ); // Our own change is not an outside edit.
+			$checks        = apply_filters( 'seo_suite_ai_checks', array(), 'post', $post_id, $done_now );
+			if ( $checks ) {
+				$payload['checks'] = $checks;
+			}
+			do_action( 'seo_suite_ai_applied', 'post', $post_id, $done_now, array( 'proposal' => $id, 'override' => $overrode ? $reason : '', 'reason' => isset( $row['payload']['rationale'] ) ? $row['payload']['rationale'] : '', 'auto' => $trusted ) );
 		}
 		$status = self::final_status( $items );
 		if ( 'pending' === $status && 'outdated' === $row['status'] ) {
@@ -366,6 +384,7 @@ final class Applier {
 			'applied' => $applied,
 			'status'  => $status,
 			'items'   => $items,
+			'checks'  => isset( $payload['checks'] ) ? $payload['checks'] : array(),
 		);
 	}
 
@@ -427,6 +446,7 @@ final class Applier {
 		self::sync_alts( $post_id, $alts );
 		if ( $reverted ) {
 			self::refresh( $post_id );
+			do_action( 'seo_suite_ai_reverted', 'post', $post_id, $id );
 		}
 		$left   = 0;
 		foreach ( $items as $i ) {

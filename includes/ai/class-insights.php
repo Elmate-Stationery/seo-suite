@@ -9,6 +9,7 @@
 namespace SEO_Suite\AI;
 
 use SEO_Suite\Database;
+use SEO_Suite\Evidence\Stats;
 use SEO_Suite\Frontend\Replace_Vars;
 use SEO_Suite\Indexables\Builder;
 use SEO_Suite\Indexables\Prominent_Words;
@@ -23,19 +24,6 @@ final class Insights {
 
 	const AB_META = '_seo_ai_ab';
 
-	/** Rough average CTR by position (organic, desktop+mobile). A benchmark, not a promise. */
-	public static function expected_ctr( $position ) {
-		$curve = array( 1 => 0.28, 2 => 0.15, 3 => 0.11, 4 => 0.08, 5 => 0.065, 6 => 0.05, 7 => 0.04, 8 => 0.035, 9 => 0.03, 10 => 0.027 );
-		$p     = (int) round( $position );
-		if ( $p < 1 ) {
-			$p = 1;
-		}
-		if ( isset( $curve[ $p ] ) ) {
-			return $curve[ $p ];
-		}
-		return $p <= 20 ? 0.012 : 0.005;
-	}
-
 	private static function post_row( $post_id ) {
 		return array(
 			'post_id' => (int) $post_id,
@@ -47,8 +35,11 @@ final class Insights {
 
 	/* Search Console ------------------------------------------------------- */
 
-	/** Pages with many impressions but a CTR well below what their position usually gets. */
+	/** Pages with many impressions but a CTR well below what this site itself usually gets at that position. */
 	public static function opportunities() {
+		if ( ! Stats::curve() ) {
+			return new WP_Error( 'seo_suite_no_curve', __( 'No data: there are not enough imported Search Console days to know what this site normally gets at each position. Nothing is estimated from outside figures.', 'seo-suite' ), array( 'status' => 409 ) );
+		}
 		list( $s, $e ) = Gsc::range( 28 );
 		$pages = Gsc::pages( $s, $e );
 		if ( is_wp_error( $pages ) ) {
@@ -68,8 +59,8 @@ final class Insights {
 			if ( $st['impressions'] < 100 || $st['position'] > 20 ) {
 				continue;
 			}
-			$exp = self::expected_ctr( $st['position'] );
-			if ( $st['ctr'] >= $exp * 0.6 ) {
+			$exp = Stats::expected_ctr( $st['position'] );
+			if ( null === $exp || $st['ctr'] >= $exp * 0.6 ) {
 				continue;
 			}
 			$pid = Gsc::post_id( $url );
@@ -410,6 +401,18 @@ final class Insights {
 			if ( '' === $new_title ) {
 				return new \WP_Error( 'seo_suite_ai_nochange', __( 'The AI did not suggest a different title.', 'seo-suite' ), array( 'status' => 422 ) );
 			}
+			// Nobody has seen this title yet, so it waits in the review queue. Its effect is measured once it is applied.
+			$items = array_values(
+				array_filter(
+					$gen['changes'],
+					static function ( $c ) {
+						return 'meta:title' === $c['key'];
+					}
+				)
+			);
+			$id = Queue::propose( $post->ID, 'insight', array( 'items' => $items, 'rationale' => $gen['rationale'], 'meta' => Queue::record( $gen, array( 'fields' => array( 'seo_title' ) ), 'insight' ) ) );
+			Store::update( $id, array( 'provider' => $gen['provider'], 'model' => $gen['model'], 'tokens_in' => $gen['tokens_in'], 'tokens_out' => $gen['tokens_out'] ) );
+			return array( 'proposal_id' => $id, 'new' => $new_title );
 		}
 		list( $bs, $be ) = Gsc::range( 14 );
 		$base            = Gsc::page_stat( get_permalink( $post ), $bs, $be );

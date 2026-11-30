@@ -47,6 +47,7 @@ final class AI_Controller {
 		$r( '/ai/settings', 'POST', array( $this, 'save_settings' ), $m );
 		$r( '/ai/test', 'POST', array( $this, 'test' ), $m );
 		$r( '/ai/scan', 'POST', array( $this, 'scan' ), $m );
+		$r( '/ai/estimate', 'GET', array( $this, 'estimate' ), $m );
 		$r( '/ai/queue/run', 'POST', array( $this, 'run' ), $m );
 		$r( '/ai/queue/resume', 'POST', array( $this, 'resume' ), $m );
 		$r( '/ai/proposals', 'GET', array( $this, 'proposals' ), $m );
@@ -95,6 +96,7 @@ final class AI_Controller {
 				'usage'      => Store::usage_today(),
 				'limit'      => (int) Settings::get( 'daily_limit' ),
 				'tokens'     => array( 'in' => $tin, 'out' => $tout ),
+				'month'      => \SEO_Suite\AI\Budget::month(),
 				'pause'      => Queue::paused(),
 				'next_run'   => $next ? (int) $next : 0,
 				'scan_done'  => (int) get_option( 'seo_suite_ai_scan_done', 0 ),
@@ -133,6 +135,7 @@ final class AI_Controller {
 						if ( is_wp_error( $stored ) ) {
 							return $stored;
 						}
+						\SEO_Suite\Evidence\Audit::log( 'key_saved', $p );
 					}
 				}
 			}
@@ -140,6 +143,7 @@ final class AI_Controller {
 				foreach ( $body['keys']['clear'] as $p ) {
 					if ( in_array( $p, Secrets::SLOTS, true ) ) {
 						Secrets::set( $p, '' );
+						\SEO_Suite\Evidence\Audit::log( 'key_removed', $p );
 					}
 				}
 			}
@@ -160,6 +164,11 @@ final class AI_Controller {
 	}
 
 	/* Scan, run ------------------------------------------------------------- */
+
+	/** What a full scan would probably cost, from what past pages really used. */
+	public function estimate() {
+		return rest_ensure_response( array_merge( \SEO_Suite\AI\Budget::estimate( Queue::scan_size() ), array( 'month' => \SEO_Suite\AI\Budget::month() ) ) );
+	}
 
 	public function scan( \WP_REST_Request $r ) {
 		$b = (array) $r->get_json_params();
@@ -210,6 +219,8 @@ final class AI_Controller {
 			'note'       => $row['note'],
 			'rationale'  => isset( $row['payload']['rationale'] ) ? $row['payload']['rationale'] : '',
 			'items'      => $items,
+			'checks'     => isset( $row['payload']['checks'] ) ? $row['payload']['checks'] : array(),
+			'meta'       => isset( $row['payload']['meta'] ) ? $row['payload']['meta'] : null,
 			'model'      => $row['model'],
 			'created_at' => $row['created_at'],
 			'tokens'     => $row['tokens_in'] + $row['tokens_out'],
@@ -255,7 +266,7 @@ final class AI_Controller {
 				}
 			}
 		}
-		return $this->reply( Applier::apply( (int) $r['id'], $keys, $edits, ! empty( $b['force'] ) ), (int) $r['id'] );
+		return $this->reply( Applier::apply( (int) $r['id'], $keys, $edits, ! empty( $b['force'] ), false, isset( $b['reason'] ) && is_string( $b['reason'] ) ? sanitize_text_field( $b['reason'] ) : '' ), (int) $r['id'] );
 	}
 
 	public function reject( \WP_REST_Request $r ) {
@@ -339,6 +350,10 @@ final class AI_Controller {
 		if ( is_wp_error( $res ) ) {
 			return $res;
 		}
+		Store::update(
+			Store::insert( $post_id, 'preview', 'manual', array( 'items' => $res['changes'], 'rationale' => $res['rationale'], 'meta' => Queue::record( $res, array(), 'editor' ) ) ),
+			array( 'provider' => $res['provider'], 'model' => $res['model'], 'tokens_in' => $res['tokens_in'], 'tokens_out' => $res['tokens_out'] )
+		);
 		return rest_ensure_response(
 			array(
 				'items'     => $res['changes'],

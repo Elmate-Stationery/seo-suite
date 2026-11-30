@@ -177,7 +177,7 @@ final class Menu {
 		View::render(
 			'ai-agent',
 			array(
-				'tab' => self::arg( 'tab', array( 'dashboard', 'review', 'insights', 'research', 'settings', 'log' ), 'dashboard' ),
+				'tab' => self::arg( 'tab', array_merge( array( 'dashboard', 'review', 'research', 'settings', 'log' ), array_keys( \SEO_Suite\AI\Agent::SCREENS ) ), 'dashboard' ),
 			)
 		);
 	}

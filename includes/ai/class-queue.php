@@ -73,7 +73,7 @@ final class Queue {
 				return $row['id'];
 			}
 		}
-		if ( ! $asked && self::cooling( $post_id ) ) {
+		if ( ! $asked && ( self::cooling( $post_id ) || self::held( $post_id, isset( $payload['reasons'] ) ? (array) $payload['reasons'] : array( $run_mode ) ) || Store::auto_runs( $post_id ) >= 2 ) ) {
 			return 0;
 		}
 		return Store::insert( $post_id, 'queued', $run_mode, $payload );
@@ -98,6 +98,18 @@ final class Queue {
 			return array( $fields, isset( $p['keyword'] ) ? trim( (string) $p['keyword'] ) : '' );
 		};
 		return $pick( $a ) === $pick( $b );
+	}
+
+	/** A recent change is still being measured: remember the reasons and look at the page once when that is over. */
+	private static function held( $post_id, array $reasons ) {
+		$until = (string) apply_filters( 'seo_suite_ai_wait_until', '', 'post', $post_id );
+		if ( '' === $until ) {
+			return false;
+		}
+		foreach ( $reasons as $r ) {
+			do_action( 'seo_suite_ai_bundle', 'post', $post_id, (string) $r, $until );
+		}
+		return true;
 	}
 
 	/** Waiting time after the last result. A real rewrite of the page ends it early. */
@@ -275,7 +287,9 @@ final class Queue {
 			if ( $out['done'] + $out['failed'] >= $limit ) {
 				break;
 			}
-			$res = self::run_row( $row );
+			Budget::$mode = $row['run_mode'];
+			$res          = self::run_row( $row );
+			Budget::$mode = 'manual';
 			if ( 'busy' === $res ) {
 				continue; // Another process took it.
 			}
@@ -285,7 +299,7 @@ final class Queue {
 			}
 			if ( 'limit' === $res ) {
 				$out['limit'] = true;
-				$out['error'] = __( 'Daily AI request limit reached.', 'seo-suite' );
+				$out['error'] = self::$limit_text;
 				break;
 			}
 			if ( 'failed' === $res ) {
@@ -302,6 +316,9 @@ final class Queue {
 		$out['remaining'] = ( isset( $counts['queued'] ) ? $counts['queued'] : 0 ) + ( isset( $counts['running'] ) ? $counts['running'] : 0 );
 		return $out;
 	}
+
+	/** Why the last request was refused. */
+	private static $limit_text = '';
 
 	/** @return string ok|failed|skipped|limit|paused|busy */
 	private static function run_row( array $row ) {
@@ -353,6 +370,7 @@ final class Queue {
 		if ( is_wp_error( $res ) ) {
 			if ( 'seo_suite_ai_limit' === $res->get_error_code() ) {
 				Store::update( $id, array( 'status' => 'queued' ) );
+				self::$limit_text = $res->get_error_message();
 				return 'limit';
 			}
 			$problem = self::service_problem( $res );
@@ -362,7 +380,9 @@ final class Queue {
 					return 'skipped';
 				}
 				self::resume(); // The service answered; only this page is the problem.
-				Store::update( $id, array( 'status' => 'failed', 'note' => $res->get_error_message(), 'payload' => $row['payload'] ) );
+				$again = isset( $row['payload']['retries'] ) ? (int) $row['payload']['retries'] : 0;
+				$next  = $again < 2 ? gmdate( 'Y-m-d H:i:s', time() + ( $again ? DAY_IN_SECONDS : HOUR_IN_SECONDS ) ) : null;
+				Store::update( $id, array( 'status' => 'failed', 'note' => $res->get_error_message(), 'payload' => array_merge( $row['payload'], array( 'retries' => $again + 1 ) ), 'next_at' => $next ) );
 				return 'failed';
 			}
 			self::pause( $problem, $res );
@@ -400,6 +420,7 @@ final class Queue {
 						'rationale' => $res['rationale'],
 						'fp'        => $fp,
 						'job'       => $job,
+						'meta'      => self::record( $res, $args, $row['run_mode'] ),
 					)
 				),
 				'provider'   => $res['provider'],
@@ -429,7 +450,32 @@ final class Queue {
 		return 'ok';
 	}
 
+	/** What the AI saw and how it was set up, so a result can be understood later. */
+	public static function record( array $res, array $args, $mode ) {
+		return array_merge(
+			array(
+				'mode'      => $mode,
+				'prompt'    => Optimizer::PROMPT_VERSION,
+				'plugin'    => SEO_SUITE_VERSION,
+				'overwrite' => (string) Settings::get( 'overwrite' ),
+				'language'  => (string) Settings::get( 'language' ),
+				'fields'    => isset( $args['fields'] ) ? array_values( (array) $args['fields'] ) : 'default',
+				'cost'      => Budget::cost( $res['model'], $res['tokens_in'], $res['tokens_out'] ),
+			),
+			isset( $res['evidence'] ) ? array( 'evidence' => $res['evidence'] ) : array()
+		);
+	}
+
 	/* Scan ---------------------------------------------------------------- */
+
+	/** Published pages the agent may look at: the most a full scan can queue. */
+	public static function scan_size() {
+		$n = 0;
+		foreach ( Settings::post_types() as $type ) {
+			$n += (int) wp_count_posts( $type )->publish;
+		}
+		return $n;
+	}
 
 	/**
 	 * Look at the next 50 published pages and queue the ones that need work.
@@ -458,7 +504,7 @@ final class Queue {
 			if ( ! Optimizer::allowed( $post_id ) || Store::open_id( $post_id ) || self::cooling( $post_id ) ) {
 				continue;
 			}
-			if ( Optimizer::needs( $post_id, true ) && Store::insert( $post_id, 'queued', 'scan' ) ) {
+			if ( Optimizer::needs( $post_id, true ) && ! self::held( $post_id, array( 'scan' ) ) && Store::auto_runs( $post_id ) < 2 && Store::insert( $post_id, 'queued', 'scan' ) ) {
 				$queued++;
 			}
 		}

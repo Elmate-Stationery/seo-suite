@@ -29,6 +29,7 @@ View::render(
 			array( 'key' => 'review', 'label' => __( 'Review queue', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'review' ) ), 'badge' => $pending ? (string) $pending : '' ),
 			array( 'key' => 'insights', 'label' => __( 'Insights & tools', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'insights' ) ) ),
 			array( 'key' => 'research', 'label' => __( 'Keywords & competitors', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'research' ) ) ),
+			array( 'key' => 'results', 'label' => __( 'Results & indexing', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'results' ) ), 'badge' => \SEO_Suite\Evidence\Alerts::open() ? (string) \SEO_Suite\Evidence\Alerts::open() : '' ),
 			array( 'key' => 'settings', 'label' => __( 'Settings', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'settings' ) ) ),
 			array( 'key' => 'log', 'label' => __( 'Activity log', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'log' ) ) ),
 		),
@@ -43,6 +44,7 @@ View::render(
 		'settingsUrl'  => Menu::url( 'ai-agent', array( 'tab' => 'settings' ) ),
 		'reviewUrl'    => Menu::url( 'ai-agent', array( 'tab' => 'review' ) ),
 		'configured'   => Settings::is_configured(),
+		'ownTabs'      => array_keys( \SEO_Suite\AI\Agent::SCREENS ),
 		'pages'        => array(),
 	);
 	if ( in_array( $tab, array( 'research', 'insights' ), true ) ) {

@@ -122,7 +122,8 @@
 				stat( n( 'applied' ), __( 'Applied' ) ),
 				stat( n( 'failed' ), __( 'Failed' ) ),
 				stat( s.usage + ( s.limit ? ' / ' + s.limit : '' ), __( 'AI requests today' ) ),
-				stat( ( s.tokens.in + s.tokens.out ).toLocaleString(), __( 'Tokens today' ) )
+				stat( ( s.tokens.in + s.tokens.out ).toLocaleString(), __( 'Tokens today' ) ),
+				s.month ? stat( '$' + Number( s.month.cost || 0 ).toFixed( 2 ) + ( s.month.limit ? ' / $' + s.month.limit : '' ) + ( s.month.unknown ? ' + ?' : '' ), s.month.unknown ? fmt( 'AI cost this month (%d requests without a known price)', s.month.unknown ) : __( 'AI cost this month' ) ) : null
 			) );
 			body.appendChild( h( 'p', { 'class': 'seo-card__desc', text: fmt( 'Background automation: %s. Next run: %s. Mode: %s.', auto, next, s.mode ) } ) );
 
@@ -134,6 +135,12 @@
 			var scanBtn = btn( __( 'Find pages that need SEO work' ), 'seo-button--secondary', function () {
 				busy( scanBtn, true );
 				var total = 0, queued = 0;
+				api( 'ai/estimate' ).then( function ( e ) {
+					var cost = e.low !== null ? fmt( 'Expected cost: %s to %s USD, based on %d earlier requests.', e.low, e.high, e.based_on ) : __( 'Expected cost: not known yet (fewer than 3 earlier requests, or no price for this model).' );
+					if ( ! window.confirm( fmt( 'Up to %d pages will be checked.', e.pages ) + ' ' + cost + ' ' + __( 'Checking is free; AI cost starts when the queue is processed. Continue?' ) ) ) { busy( scanBtn, false ); return; }
+					startScan();
+				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); busy( scanBtn, false ); } );
+				function startScan() {
 				var step = function ( reset ) {
 					return api( 'ai/scan', 'POST', { reset: !! reset } ).then( function ( r ) {
 						total += r.scanned; queued += r.queued;
@@ -144,6 +151,7 @@
 				step( true ).then( function () {
 					statusEl( msg, fmt( 'Done. Checked %d pages, added %d to the queue.', total, queued ), 'ok' );
 				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } ).then( function () { busy( scanBtn, false ); } );
+				}
 			} );
 
 			var runBtn = btn( __( 'Process queue now' ), 'seo-button--primary', function () {
@@ -264,11 +272,19 @@
 					input,
 					it.preview ? h( 'div', { 'class': 'seo-ai-old', text: __( 'In search results: ' ) + it.preview } ) : null,
 					( it.warn || [] ).map( function ( w ) { return h( 'span', { 'class': 'seo-ai-warn', text: __( WARN[ w ] || w ) } ); } ),
+					it.held ? h( 'div', { 'class': 'seo-ai-warn', text: it.held.text } ) : null,
 					pending ? null : h( 'div', { 'class': 'seo-ai-done', text: __( STATE_LABEL[ it.status ] || it.status ) } )
 				) );
 				wrap.appendChild( row );
 			} );
 
+			( p.checks || [] ).forEach( function ( c ) {
+				if ( c.level !== 'ok' ) { wrap.appendChild( note( c.text, c.level === 'error' ? 'error' : '' ) ); }
+			} );
+			if ( p.meta && p.meta.prompt ) {
+				var ev = p.meta.evidence || {};
+				wrap.appendChild( h( 'p', { 'class': 'seo-ai-prop__meta', text: fmt( 'Inspection: prompt %s', p.meta.prompt ) + ( ev.words !== undefined ? ' · ' + fmt( '%d words read', ev.words ) : '' ) + ( p.meta.cost !== null && p.meta.cost !== undefined ? ' · $' + Number( p.meta.cost ).toFixed( 4 ) : ' · ' + __( 'cost not known' ) ) } ) );
+			}
 			var msg = h( 'span', { 'class': 'seo-form__status', role: 'status', 'aria-live': 'polite' } );
 			var actions = h( 'div', { 'class': 'seo-ai-actions' } );
 			function post( path, body, label ) {
@@ -294,6 +310,17 @@
 					} );
 					if ( ! keys.length ) { statusEl( msg, __( 'Tick at least one item.' ), 'error' ); return; }
 					post( 'ai/proposals/' + p.id + '/apply', { keys: keys, edits: edits } );
+				} ) );
+			}
+			var heldKeys = fields.filter( function ( f ) { return f.item.held; } ).map( function ( f ) { return f.key; } );
+			if ( heldKeys.length ) {
+				actions.appendChild( btn( __( 'Apply waiting items with a reason' ), 'seo-button--secondary', function () {
+					var why = window.prompt( __( 'These items are held back because the page is protected or still being measured. Why should they be applied now? The reason is kept in the history.' ) );
+					if ( why && why.trim() ) {
+						var edits = {};
+						fields.forEach( function ( f ) { if ( f.item.held && f.input.value !== f.item.new ) { edits[ f.key ] = f.input.value; } } );
+						post( 'ai/proposals/' + p.id + '/apply', { keys: heldKeys, edits: edits, reason: why.trim() } );
+					}
 				} ) );
 			}
 			if ( hasPending || hasStale ) {
@@ -413,7 +440,7 @@
 
 	function logTab() {
 		rootEl.textContent = '';
-		var c = card( __( 'Activity log' ), __( 'The last 60 AI requests. Kept for 90 days.' ) );
+		var c = card( __( 'Activity log' ), __( 'The last 60 AI requests. Kept for 400 days.' ) );
 		rootEl.appendChild( c );
 		api( 'ai/log' ).then( function ( d ) {
 			if ( ! d.items.length ) { c.appendChild( h( 'p', { text: __( 'No requests yet.' ) } ) ); return; }
@@ -489,6 +516,6 @@
 		settingsTab( settingsForm );
 	} else if ( rootEl ) {
 		var tab = cfg.tab || 'dashboard';
-		if ( tab === 'insights' ) { return; } else if ( tab === 'review' ) { reviewTab(); } else if ( tab === 'research' ) { researchTab(); } else if ( tab === 'log' ) { logTab(); } else { dashboard(); }
+		if ( tab === 'insights' || ( cfg.ownTabs || [] ).indexOf( tab ) !== -1 ) { return; } else if ( tab === 'review' ) { reviewTab(); } else if ( tab === 'research' ) { researchTab(); } else if ( tab === 'log' ) { logTab(); } else { dashboard(); }
 	}
 }() );

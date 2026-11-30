@@ -48,6 +48,18 @@ final class Alerts {
 			);
 		}
 
+		$open = Database::all_tables_exist() ? \SEO_Suite\Evidence\Alerts::open() : 0;
+		if ( $open ) {
+			$alerts[] = array(
+				'level'        => 'warning',
+				/* translators: %d: alerts */
+				'title'        => sprintf( _n( '%d new SEO alert', '%d new SEO alerts', $open, 'seo-suite' ), $open ),
+				'message'      => __( 'Something changed that is worth a look, for example the index status of a page.', 'seo-suite' ),
+				'action_label' => __( 'Open alerts', 'seo-suite' ),
+				'action_url'   => Menu::url( 'ai-agent', array( 'tab' => 'results' ) ),
+			);
+		}
+
 		if ( ! Database::all_tables_exist() ) {
 			$alerts[] = array(
 				'level'        => 'error',

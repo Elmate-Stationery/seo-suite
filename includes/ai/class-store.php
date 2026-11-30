@@ -182,17 +182,39 @@ final class Store {
 				'tokens_out' => (int) $tokens_out,
 				'ok'         => $ok ? 1 : 0,
 				'error'      => substr( (string) $error, 0, 500 ),
+				'cost'       => Budget::cost( $model, $tokens_in, $tokens_out ),
+				'mode'       => substr( (string) Budget::$mode, 0, 16 ),
 				'created_at' => self::now(),
 			)
 		);
 	}
 
-	/** Requests made since 00:00 UTC (the test button is free). */
-	public static function usage_today() {
+	/** Requests made since 00:00 UTC (the test button is free), all or of one kind of work. */
+	public static function usage_today( $mode = '' ) {
 		global $wpdb;
 		$t = self::t( 'ai_log' );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( '' !== $mode ) {
+			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE kind <> 'test' AND created_at >= %s AND mode = %s", gmdate( 'Y-m-d 00:00:00' ), $mode ) );
+		}
 		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE kind <> 'test' AND created_at >= %s", gmdate( 'Y-m-d 00:00:00' ) ) );
+		// phpcs:enable
+	}
+
+	/** Background inspections of one page that really used the AI in the last week. */
+	public static function auto_runs( $object_id, $days = 7 ) {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND run_mode IN ('scan','publish') AND tokens_in > 0 AND created_at >= %s", (int) $object_id, gmdate( 'Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS ) ) );
+	}
+
+	/** Pages that failed for a reason of their own get another try after an hour and after a day. */
+	public static function retry_due() {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET status = 'queued', next_at = NULL, updated_at = %s WHERE status = 'failed' AND next_at IS NOT NULL AND next_at <= %s", self::now(), self::now() ) );
 	}
 
 	public static function tokens_today() {
@@ -216,9 +238,10 @@ final class Store {
 		$log  = self::t( 'ai_log' );
 		$prop = self::t( 'ai_proposals' );
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$log}` WHERE created_at < %s", gmdate( 'Y-m-d H:i:s', time() - 90 * DAY_IN_SECONDS ) ) );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('rejected','skipped','failed','outdated','replaced') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 60 * DAY_IN_SECONDS ) ) );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('applied','reverted') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 365 * DAY_IN_SECONDS ) ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$log}` WHERE created_at < %s", gmdate( 'Y-m-d H:i:s', time() - 400 * DAY_IN_SECONDS ) ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('rejected','skipped','failed','outdated','replaced','preview') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 180 * DAY_IN_SECONDS ) ) );
+		$wpdb->query( $wpdb->prepare( "UPDATE `{$prop}` SET status = 'outdated', note = %s, updated_at = %s WHERE status = 'pending' AND run_mode IN ('scan','publish') AND updated_at < %s", __( 'Waited more than 60 days.', 'seo-suite' ), self::now(), gmdate( 'Y-m-d H:i:s', time() - 60 * DAY_IN_SECONDS ) ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('applied','reverted') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 730 * DAY_IN_SECONDS ) ) );
 		// phpcs:enable
 	}
 }

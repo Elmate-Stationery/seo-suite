@@ -58,6 +58,11 @@ final class Settings {
 			'use_autocomplete' => true,
 			'max_content_chars' => 6000,
 			'skip_noindex'     => true,
+			'inspect_limit'    => 200,
+			'alert_email'      => '',
+			'alert_digest'     => 'weekly',
+			'monthly_budget'   => '',
+			'ai_prices'        => '',
 		);
 	}
 
@@ -111,6 +116,9 @@ final class Settings {
 			self::f( 'automation', 'batch_size', 'number', __( 'Pages per background run', 'seo-suite' ), '', array( 'min' => 1, 'max' => 10 ) ),
 			self::f( 'automation', 'daily_limit', 'number', __( 'Daily AI request limit', 'seo-suite' ), __( 'Hard stop to control cost. 0 = no limit. Each page uses one request, or two or three when an answer has to be repeated.', 'seo-suite' ), array( 'min' => 0, 'max' => 5000 ) ),
 
+			self::f( 'automation', 'monthly_budget', 'text', __( 'Monthly AI budget in US dollars', 'seo-suite' ), __( 'The agent stops when this month\'s calculated cost reaches it. Empty = no budget. Web search fees of the provider are not included.', 'seo-suite' ) ),
+			self::f( 'automation', 'ai_prices', 'textarea', __( 'Model prices', 'seo-suite' ), __( 'Only needed for models the plugin does not know. One per line: model input output, in dollars per million tokens, for example: gpt-5-mini 0.25/2', 'seo-suite' ) ),
+
 			self::f( 'scope', 'overwrite', 'select', __( 'Existing SEO text', 'seo-suite' ), '', array( 'options' => array( 'empty_only' => __( 'Only fill empty fields', 'seo-suite' ), 'improve' => __( 'Fill empty fields and fix ones that are too short / too long', 'seo-suite' ), 'always' => __( 'Rewrite everything', 'seo-suite' ) ) ) ),
 			self::f( 'scope', 'f_seo_title', 'toggle', __( 'SEO title', 'seo-suite' ) ),
 			self::f( 'scope', 'f_metadesc', 'toggle', __( 'Meta description', 'seo-suite' ) ),
@@ -134,7 +142,10 @@ final class Settings {
 			self::f( 'advanced', 'use_autocomplete', 'toggle', __( 'Use Google autocomplete suggestions in keyword research', 'seo-suite' ), __( 'Calls Google\'s public suggestion endpoint from your server.', 'seo-suite' ) ),
 			self::f( 'advanced', 'max_content_chars', 'number', __( 'Maximum page text sent to the AI (characters)', 'seo-suite' ), '', array( 'min' => 1000, 'max' => 20000 ) ),
 
-			self::f( 'insights', 'gsc_site', 'text', __( 'Search Console property', 'seo-suite' ), __( 'Exactly as shown in Search Console, for example sc-domain:example.com or https://www.example.com/. Add the service account e-mail below as a user (Restricted) on that property.', 'seo-suite' ) ),
+			self::f( 'insights', 'gsc_site', 'text', __( 'Search Console property', 'seo-suite' ), __( 'Exactly as shown in Search Console, for example sc-domain:example.com or https://www.example.com/. Add the service account e-mail below as a user with "Full" permission on that property (Restricted is enough for search figures, but not for index checks).', 'seo-suite' ) ),
+			self::f( 'insights', 'inspect_limit', 'number', __( 'Index checks per day', 'seo-suite' ), __( 'Asks Google what it stores about your pages. Google allows 2,000 a day per property. 0 = off.', 'seo-suite' ), array( 'min' => 0, 'max' => 1000 ) ),
+			self::f( 'insights', 'alert_email', 'text', __( 'E-mail address for alerts', 'seo-suite' ), __( 'Leave empty for no e-mails. Separate several addresses with commas.', 'seo-suite' ) ),
+			self::f( 'insights', 'alert_digest', 'select', __( 'Alert summary', 'seo-suite' ), '', array( 'options' => array( 'off' => __( 'Only urgent alerts', 'seo-suite' ), 'daily' => __( 'Daily', 'seo-suite' ), 'weekly' => __( 'Weekly', 'seo-suite' ) ) ) ),
 			self::f( 'insights', 'enable_mcp', 'toggle', __( 'Enable the agent (MCP) endpoint', 'seo-suite' ), __( 'Lets an external AI agent read SEO data and propose changes. Proposals always wait in your review queue. Requires a user with SEO Suite manager rights and a WordPress Application Password.', 'seo-suite' ) ),
 		);
 	}
@@ -211,6 +222,9 @@ final class Settings {
 				$value = preg_replace( '/[^A-Za-z0-9._:\/-]/', '', (string) $value );
 				$value = '' === $value ? $defaults[ $key ] : $value;
 			}
+			if ( 'monthly_budget' === $key ) {
+				$value = is_numeric( $value ) && (float) $value > 0 ? (string) round( (float) $value, 2 ) : '';
+			}
 			$current[ $key ] = $value;
 		}
 		if ( ! isset( self::providers()[ $current['provider'] ] ) ) {
@@ -227,9 +241,10 @@ final class Settings {
 			}
 			$current['post_types'] = array_values( array_intersect( array_unique( $types ), Options::post_types() ) );
 		}
+		$before = self::all();
 		update_option( self::KEY, $current, false );
 		self::$cache = null;
-		do_action( 'seo_suite_ai_settings_updated', $current );
+		do_action( 'seo_suite_ai_settings_updated', $current, $before );
 		return self::all();
 	}
 }

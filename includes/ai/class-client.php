@@ -34,11 +34,6 @@ final class Client {
 		return new Provider_Anthropic( $key, $model );
 	}
 
-	private static function over_limit() {
-		$limit = (int) Settings::get( 'daily_limit' );
-		return $limit > 0 && Store::usage_today() >= $limit;
-	}
-
 	/**
 	 * Run one request. A cut-off answer is asked again once with more room, and an answer that is
 	 * not valid JSON gets one repair request. Each of those counts as a request.
@@ -48,13 +43,9 @@ final class Client {
 	 * @return array{text:string,data:?array,tokens_in:int,tokens_out:int,provider:string,model:string}|\WP_Error
 	 */
 	public static function ask( $kind, $object_id, $system, $user, array $opts = array() ) {
-		$limit = (int) Settings::get( 'daily_limit' );
-		if ( 'test' !== $kind && self::over_limit() ) {
-			return new \WP_Error(
-				'seo_suite_ai_limit',
-				sprintf( /* translators: %d: requests per day */ __( 'The daily AI request limit (%d) has been reached. Raise it in the AI Agent settings or try again tomorrow.', 'seo-suite' ), $limit ),
-				array( 'status' => 429 )
-			);
+		$refused = Budget::refuse( $kind );
+		if ( $refused ) {
+			return $refused;
 		}
 		$provider = self::provider();
 		if ( is_wp_error( $provider ) ) {
@@ -96,7 +87,7 @@ final class Client {
 
 		$res = $send( $system, $user, $opts );
 
-		if ( is_wp_error( $res ) && 'seo_suite_ai_truncated' === $res->get_error_code() && $retry && ! self::over_limit() ) {
+		if ( is_wp_error( $res ) && 'seo_suite_ai_truncated' === $res->get_error_code() && $retry && ! Budget::refuse( $kind ) ) {
 			$bigger = array_merge( $opts, array( 'boost' => 2 ) );
 			if ( $provider->output_limit( $bigger ) > $provider->output_limit( $opts ) ) {
 				$opts = $bigger;
@@ -107,7 +98,7 @@ final class Client {
 			return $res;
 		}
 
-		if ( $want_json && null === $res['data'] && $retry && ! self::over_limit() ) {
+		if ( $want_json && null === $res['data'] && $retry && ! Budget::refuse( $kind ) ) {
 			if ( false !== strpos( $res['text'], '{' ) ) {
 				// Cheaper than asking everything again, and web searches are not repeated.
 				$fix_opts = array_diff_key( $opts, array_flip( array( 'web_search', 'max_searches', 'images' ) ) );

@@ -12,6 +12,7 @@ namespace {
 		exit;
 	}
 	define( 'ABSPATH', __DIR__ . '/' );
+define( 'SEO_SUITE_VERSION', 'test' );
 	define( 'SEO_SUITE_DIR', dirname( __DIR__ ) . '/' );
 	define( 'ARRAY_A', 'ARRAY_A' );
 	define( 'MINUTE_IN_SECONDS', 60 );
@@ -96,6 +97,9 @@ namespace {
 			return vsprintf( str_replace( '%s', "'%s'", $sql ), $args );
 		}
 		public function insert( $table, $row ) {
+			if ( ! isset( $this->rows[ $table ] ) ) {
+				return 1;
+			}
 			$id = $this->insert_id = count( $this->rows[ $table ] ) + 1;
 			$this->rows[ $table ][ $id ] = array_merge( array( 'id' => $id, 'provider' => '', 'model' => '', 'tokens_in' => 0, 'tokens_out' => 0, 'user_id' => 0, 'note' => '', 'applied_at' => null ), $row );
 			return 1;
@@ -118,6 +122,7 @@ namespace {
 			}
 			throw new \Exception( 'Unknown query: ' . $sql );
 		}
+		public function get_col( $sql ) { return array(); }
 		public function get_row( $sql, $mode = null ) {
 			if ( preg_match( "/object_id = (\d+) AND \( \( status IN \(([^)]*)\) AND updated_at >= '([^']+)' \) OR \( status = 'failed' AND updated_at >= '([^']+)' \) OR \( status = 'reverted' AND updated_at >= '([^']+)' \) \)/", $sql, $m ) ) {
 				foreach ( array_reverse( $this->p() ) as $r ) {
@@ -174,7 +179,14 @@ namespace {
 				return null;
 			}
 			if ( false !== strpos( $sql, "kind <> 'test'" ) ) {
-				return count( array_filter( $this->rows['wp_seo_ai_log'], static function ( $r ) { return 'test' !== $r['kind']; } ) );
+				$mode = preg_match( "/mode = '([^']+)'/", $sql, $m ) ? $m[1] : '';
+				return count( array_filter( $this->rows['wp_seo_ai_log'], static function ( $r ) use ( $mode ) { return 'test' !== $r['kind'] && ( '' === $mode || $mode === $r['mode'] ); } ) );
+			}
+			if ( preg_match( "/object_id = (\d+) AND run_mode IN \('scan','publish'\) AND tokens_in > 0/", $sql, $m ) ) {
+				return count( array_filter( $this->p(), static function ( $r ) use ( $m ) { return (int) $r['object_id'] === (int) $m[1] && in_array( $r['run_mode'], array( 'scan', 'publish' ), true ) && $r['tokens_in'] > 0; } ) );
+			}
+			if ( false !== strpos( $sql, 'SUM(cost)' ) ) {
+				return 0;
 			}
 			throw new \Exception( 'Unknown query: ' . $sql );
 		}

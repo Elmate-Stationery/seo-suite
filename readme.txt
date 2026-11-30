@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.8.2
+Stable tag: 0.9.3
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -25,6 +25,19 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 0.9.3 =
+* Indexing: what Google reports about each address (URL Inspection), checked again after changes, in the editor, the dashboard widget and a list; alerts when a page drops out. IndexNow log with retry. Opening Search Console is logged as exactly that, never as proof of indexing.
+* Results: every applied change is compared with 28 and 56 days before, at 7, 14, 28, 56 and 90 days, against similar unchanged pages. "Insufficient data" when there is too little.
+* Titles for testing wait in the review queue instead of going live.
+
+= 0.9.1 =
+* Protected pages (strongest pages, stable top positions, or chosen by you) and waiting times after a change; applying anyway needs a reason that is kept.
+* Permanent change history, audit log, free checks after a change, one bundle of work per page, monthly cost budget and a cost estimate before scans.
+
+= 0.9.0 =
+* Daily Search Console import with 16 months of history, address variants and categories mapped to their pages, Google update dates.
+* The click curve comes from your own pages. Nothing is estimated from outside figures. Index checks need the service account as a Full user.
 
 = 0.8.2 =
 * Safety: text you save while the AI is working is never overwritten; automatic mode only fills empty fields or replaces the agent's own text. Titles, excerpts, product descriptions and FAQs always wait for approval ("Auto-apply everything" is gone).

@@ -21,6 +21,9 @@ final class Optimizer {
 
 	const MAX_IMAGES = 6;
 
+	/** Stored with every suggestion. Change it whenever the prompt changes. */
+	const PROMPT_VERSION = '2026-11';
+
 	/* Eligibility --------------------------------------------------------- */
 
 	public static function allowed( $post, $manual = false ) {
@@ -294,6 +297,12 @@ final class Optimizer {
 			'tokens_out' => $res['tokens_out'],
 			'provider'   => $res['provider'],
 			'model'      => $res['model'],
+			'evidence'   => array(
+				'words'   => self::evidence_words( $post, $args ),
+				'images'  => $vision ? count( $images ) : 0,
+				'keyword' => isset( $args['keyword'] ) ? (string) $args['keyword'] : '',
+				'unsaved' => isset( $args['content'] ) || isset( $args['title'] ),
+			),
 		);
 	}
 
