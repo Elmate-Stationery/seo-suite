@@ -194,11 +194,7 @@ final class Mcp {
 				if ( ! $changes ) {
 					return new \WP_Error( 'seo_suite_nochange', 'No valid change: fields are empty, identical to the current values, or disabled in the AI Agent settings.' );
 				}
-				$open = Store::open_id( $p->ID );
-				if ( $open ) {
-					Store::update( $open, array( 'status' => 'skipped', 'note' => 'Replaced by a newer proposal.' ) );
-				}
-				$id = Store::insert( $p->ID, 'pending', 'mcp', array( 'items' => $changes, 'rationale' => 'Proposed by an external agent.' ) );
+				$id = Queue::propose( $p->ID, 'mcp', array( 'items' => $changes, 'rationale' => 'Proposed by an external agent.' ) );
 				return array( 'proposal_id' => $id, 'changes' => count( $changes ), 'review_url' => Menu::url( 'ai-agent', array( 'tab' => 'review' ) ) );
 
 			case 'get_search_opportunities':

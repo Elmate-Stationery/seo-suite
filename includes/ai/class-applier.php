@@ -27,6 +27,18 @@ final class Applier {
 		return (bool) preg_match( '/^(meta:(title|metadesc|focuskw|og_title|og_desc)|alt:\d+|post:(post_title|post_excerpt|post_content)|faq:append)$/', $key );
 	}
 
+	/**
+	 * Forget cached copies, so the next read shows what is in the database now.
+	 * A page can be edited while the AI is still answering.
+	 */
+	private static function fresh( $post_id, $key = '' ) {
+		wp_cache_delete( (int) $post_id, 'posts' );
+		wp_cache_delete( (int) $post_id, 'post_meta' );
+		if ( 0 === strpos( $key, 'alt:' ) ) {
+			wp_cache_delete( (int) substr( $key, 4 ), 'post_meta' );
+		}
+	}
+
 	/** Current stored value for a change key. */
 	public static function current( $key, $post_id ) {
 		list( $type, $name ) = array_pad( explode( ':', $key, 2 ), 2, '' );
@@ -62,6 +74,7 @@ final class Applier {
 				}
 				break;
 			case 'faq':
+				self::fresh( $post_id );
 				$post    = get_post( $post_id );
 				$content = $post ? (string) $post->post_content : '';
 				// Remove a block this agent added earlier, then (when applying) append the new one.
@@ -88,6 +101,7 @@ final class Applier {
 				} else {
 					$value = wp_kses_post( $value );
 				}
+				self::fresh( $post_id ); // wp_update_post() writes the whole row back, so it must start from the current one.
 				$result = wp_update_post( wp_slash( array( 'ID' => (int) $post_id, $name => $value ) ), true );
 				if ( function_exists( 'wc_delete_product_transients' ) && 'product' === get_post_type( $post_id ) ) {
 					wc_delete_product_transients( $post_id );
@@ -179,6 +193,7 @@ final class Applier {
 	 * @return array Attachment ID => number of images changed.
 	 */
 	private static function sync_alts( $post_id, array $changes ) {
+		self::fresh( $post_id );
 		$post = get_post( $post_id );
 		if ( ! $changes || ! $post ) {
 			return array();
@@ -246,9 +261,12 @@ final class Applier {
 			return new \WP_Error( 'seo_suite_ai_nopost', __( 'The content no longer exists.', 'seo-suite' ), array( 'status' => 404 ) );
 		}
 
+		self::fresh( $post_id );
 		$items   = $row['payload']['items'] ?? array();
 		$applied = 0;
 		$errors  = array();
+		// The page was rewritten since the AI read it: hold everything back until someone confirms.
+		$rewritten = ! $force && isset( $row['payload']['fp'] ) && 'major' === Fingerprint::compare( $row['payload']['fp'], Fingerprint::of( $post_id ) );
 		$alts    = array();
 		$before  = self::current( 'post:post_content', $post_id );
 		if ( $force ) {
@@ -266,9 +284,25 @@ final class Applier {
 			}
 			$new = isset( $edits[ $item['key'] ] ) ? (string) $edits[ $item['key'] ] : $item['new'];
 			if ( isset( $edits[ $item['key'] ] ) ) {
+				if ( $new !== $item['new'] && ! isset( $item['ai'] ) ) {
+					$items[ $n ]['ai'] = $item['new']; // What the AI had written, to learn from edits.
+				}
 				$items[ $n ]['new'] = $new;
 			}
+			self::fresh( $post_id, $item['key'] );
 			$current = self::current( $item['key'], $post_id );
+			if ( $rewritten ) {
+				$items[ $n ]['status'] = 'stale';
+				$items[ $n ]['why']    = 'rewritten';
+				continue;
+			}
+			// Background automation never replaces text a person (or an import) wrote.
+			if ( $trusted && ! in_array( Ownership::state( $item['key'], $post_id, $current ), array( 'empty', 'ai' ), true ) ) {
+				if ( $current !== $item['old'] ) {
+					$items[ $n ]['status'] = 'stale';
+				}
+				continue;
+			}
 			if ( $current !== $item['old'] ) {
 				if ( ! $force ) {
 					$items[ $n ]['status'] = 'stale';
@@ -286,6 +320,9 @@ final class Applier {
 			$stored                = self::current( $item['key'], $post_id );
 			$items[ $n ]['status'] = 'applied';
 			$items[ $n ]['hash']   = md5( $stored );
+			$items[ $n ]['own']    = Ownership::state( $item['key'], $post_id, $current );
+			unset( $items[ $n ]['why'] );
+			Ownership::mark( $item['key'], $post_id, $stored, $new !== $item['new'] ? 'human' : 'ai' );
 			if ( 0 === strpos( $item['key'], 'alt:' ) ) {
 				$alts[ (int) substr( $item['key'], 4 ) ] = array( array( '', $current ), $stored );
 			}
@@ -306,14 +343,20 @@ final class Applier {
 			}
 		}
 
+		$payload = array_merge( $row['payload'], array( 'items' => $items ) );
 		if ( $applied ) {
 			self::refresh( $post_id );
+			self::fresh( $post_id );
+			$payload['fp'] = Fingerprint::of( $post_id ); // Our own change is not an outside edit.
 		}
 		$status = self::final_status( $items );
+		if ( 'pending' === $status && 'outdated' === $row['status'] ) {
+			$status = 'outdated';
+		}
 		Store::update(
 			$id,
 			array(
-				'payload'    => array_merge( $row['payload'], array( 'items' => $items ) ),
+				'payload'    => $payload,
 				'status'     => $status,
 				'applied_at' => $applied ? gmdate( 'Y-m-d H:i:s' ) : ( $row['applied_at'] ?? null ),
 				'note'       => $errors ? implode( ' ', array_slice( $errors, 0, 2 ) ) : $row['note'],
@@ -362,6 +405,7 @@ final class Applier {
 			if ( 'applied' !== $item['status'] || ! self::valid_key( $item['key'] ) ) {
 				continue;
 			}
+			self::fresh( $post_id, $item['key'] );
 			$current = self::current( $item['key'], $post_id );
 			$ours    = isset( $item['hash'] ) ? md5( $current ) === $item['hash'] : $current === $item['new'];
 			if ( ! $force && 'faq:append' !== $item['key'] && ! $ours ) {
@@ -371,6 +415,9 @@ final class Applier {
 			$done = self::write( $item['key'], $post_id, $item['old'] );
 			if ( ! is_wp_error( $done ) ) {
 				$items[ $n ]['status'] = 'reverted';
+				// The old text belongs to whoever had written it.
+				$owner = isset( $item['own'] ) && in_array( $item['own'], array( 'ai', 'imported' ), true ) ? $item['own'] : 'human';
+				Ownership::mark( $item['key'], $post_id, self::current( $item['key'], $post_id ), $owner );
 				if ( ! empty( $item['in_content'] ) ) {
 					$alts[ (int) substr( $item['key'], 4 ) ] = array( array( $current ), $item['old'] );
 				}

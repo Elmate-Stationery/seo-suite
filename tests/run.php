@@ -452,6 +452,194 @@ $tests['automatic SEO-field mode does not publish page text'] = static function 
 	T::same( 'pending', row_status( $id ), 'waits for review' );
 };
 
+/* Safety ------------------------------------------------------------------- */
+
+const GOOD = 'Hand written title that is a good length';
+function fresh() { $GLOBALS['post_cache'] = $GLOBALS['meta_cache'] = array(); $GLOBALS['during'] = null; }
+function title( $id = 1 ) { return isset( T::$meta[ $id ]['_seo_title'] ) ? T::$meta[ $id ]['_seo_title'] : ''; }
+function run_job( $mode, $reply, $n = 1 ) {
+	$id = Queue::enqueue( 1, $mode );
+	T::$http = array_fill( 0, $n, claude( $reply ) );
+	Queue::process( $n );
+	fresh();
+	return $id;
+}
+const LONG = 'Our oak dining table seats eight people and is made by hand in a small workshop near the river with care';
+
+$tests['only-fill-empty holds for manual requests'] = static function () {
+	anthropic( array( 'mode' => 'auto_meta', 'overwrite' => 'empty_only', 'f_image_alt' => false ) );
+	T::post( 1 );
+	T::$meta[1] = array( '_seo_title' => GOOD );
+	$id = run_job( 'manual', META );
+	T::same( GOOD, title(), 'title kept' );
+	T::ok( ! in_array( 'meta:title', array_column( Store::get( $id )['payload']['items'], 'key' ), true ), 'not even suggested' );
+	T::same( 'A description.', T::$meta[1]['_seo_metadesc'], 'empty one filled' );
+};
+$tests['automatic modes never replace human text'] = static function () {
+	anthropic( array( 'mode' => 'auto_all' ) );
+	T::post( 1 );
+	T::$meta[1]['_seo_title'] = 'About Us - Acme';
+	$id = run_job( 'scan', META );
+	T::same( 'About Us - Acme', title(), 'short human title' );
+	T::same( array( 'pending', 'pending' ), array( row_status( $id ), state( $id ) ), 'waits for review' );
+};
+$tests['an edit made while the AI answers wins'] = static function () {
+	anthropic( array( 'mode' => 'auto_meta' ) );
+	T::post( 1 );
+	$GLOBALS['during'] = static function () { T::$meta[1]['_seo_title'] = 'ADMIN'; };
+	$id = run_job( 'scan', META );
+	T::same( 'ADMIN', title(), 'admin edit kept' );
+	T::same( 'stale', state( $id ), 'held back' );
+};
+$tests['a body edit made while the AI answers wins'] = static function () {
+	anthropic( array( 'mode' => 'auto_meta' ) );
+	T::attachment( 7 );
+	T::post( 1, '<p>Body one two three</p><img class="wp-image-7" alt="">' );
+	$GLOBALS['during'] = static function () { T::$posts[1]['post_content'] = '<p>Body one two three!</p><img class="wp-image-7" alt="">'; };
+	run_job( 'scan', '{"seo_title":"A","image_alts":[{"id":7,"alt":"Red chair"}]}' );
+	T::same( '<p>Body one two three!</p><img class="wp-image-7" alt="Red chair">', T::$posts[1]['post_content'], 'both kept' );
+	T::reset();
+	anthropic( array( 'mode' => 'auto_all', 'f_excerpt' => true ) );
+	T::post( 1, 'Old body' );
+	T::$posts[1]['post_excerpt'] = '';
+	$GLOBALS['during'] = static function () { T::$posts[1]['post_content'] = 'ADMIN NEW BODY'; };
+	$id = run_job( 'scan', '{"excerpt":"AI excerpt"}' );
+	T::same( array( 'ADMIN NEW BODY', '' ), array( T::$posts[1]['post_content'], T::$posts[1]['post_excerpt'] ), 'nothing written' );
+	$GLOBALS['during'] = null;
+	Applier::apply( $id, null, array(), true );
+	T::same( 'ADMIN NEW BODY', T::$posts[1]['post_content'], 'body stays when the excerpt is approved later' );
+};
+$tests['a rewritten page makes old suggestions outdated'] = static function () {
+	anthropic();
+	T::post( 1, LONG );
+	$a = run_job( 'scan', META );
+	T::$posts[1]['post_content'] = LONG . '!';
+	fresh();
+	( new Queue() )->on_update( 1 );
+	T::same( 'pending', row_status( $a ), 'typo keeps it' );
+	T::$posts[1]['post_content'] = 'A completely different page about garden chairs and outdoor lamps for summer evenings with friends';
+	fresh();
+	$r = Applier::apply( $a );
+	T::same( array( 0, '' ), array( $r['applied'], title() ), 'nothing applied' );
+	( new Queue() )->on_update( 1 );
+	T::same( 'outdated', row_status( $a ), 'marked' );
+	T::ok( Queue::enqueue( 1, 'publish' ) > $a, 'a new request is accepted' );
+};
+$tests['a new manual request replaces a waiting suggestion'] = static function () {
+	anthropic();
+	T::post( 1 );
+	$a = run_job( 'scan', META );
+	T::same( $a, Queue::enqueue( 1, 'scan' ), 'background adds nothing' );
+	$b = run_job( 'manual', str_replace( 'A good title', 'Another title', META ) );
+	T::ok( $b !== $a, 'new job' );
+	T::same( array( 'replaced', 'pending' ), array( state( $a ), state( $b ) ), 'title replaced' );
+};
+$tests['one paid request per page'] = static function () {
+	anthropic();
+	T::post( 1 );
+	Store::insert( 1, 'queued', 'scan' );
+	Store::insert( 1, 'queued', 'scan' );
+	T::$http = array( claude( META ) );
+	Queue::process( 5 );
+	T::same( 1, count( T::$requests ), 'scan duplicates' );
+	T::same( Queue::enqueue( 1, 'manual' ), Queue::enqueue( 1, 'manual' ), 'same manual request once' );
+	T::reset();
+	anthropic();
+	T::post( 1 );
+	$a = Store::insert( 1, 'queued', 'manual', array( 'keyword' => 'x' ) );
+	$b = Store::insert( 1, 'queued', 'manual', array( 'keyword' => 'y' ) );
+	Store::claim( $a );
+	Queue::process( 5 );
+	T::same( 'queued', row_status( $b ), 'waits for the running job' );
+};
+$tests['cool-down covers reverted and failed pages'] = static function () {
+	anthropic( array( 'enabled' => true, 'mode' => 'auto_meta' ) );
+	T::post( 1 );
+	$a = run_job( 'publish', META );
+	T::same( 'applied', row_status( $a ), 'applied' );
+	Applier::revert( $a );
+	fresh();
+	T::ok( Queue::cooling( 1 ), 'reverted' );
+	T::same( 0, Queue::enqueue( 1, 'publish' ), 'publish hook respects it' );
+	T::ok( Queue::enqueue( 1, 'manual' ) > 0, 'a person may still ask' );
+	T::reset();
+	T::post( 1 );
+	$a = Store::insert( 1, 'failed', 'scan' );
+	T::ok( Queue::cooling( 1 ), 'failed' );
+	$GLOBALS['wpdb']->rows['wp_seo_ai_proposals'][ $a ]['updated_at'] = gmdate( 'Y-m-d H:i:s', time() - 8 * 86400 );
+	T::ok( ! Queue::cooling( 1 ), 'failed: one week' );
+};
+$tests['the agent does not flag its own text'] = static function () {
+	anthropic( array( 'mode' => 'auto_meta', 'f_focuskw' => false, 'f_image_alt' => false ) );
+	T::post( 1 );
+	run_job( 'scan', json_encode( array( 'seo_title' => 'Short', 'meta_description' => str_repeat( 'abcd ', 17 ) ) ) );
+	T::same( array(), Optimizer::needs( 1 ), 'nothing' );
+	T::settings( array( 'overwrite' => 'always', 'f_focuskw' => false, 'f_image_alt' => false ) );
+	T::same( array(), Optimizer::needs( 1, true ), 'scan in rewrite mode' );
+	T::same( 2, count( Optimizer::needs( 1 ) ), 'a person may redo it' );
+	T::$meta[1]['_seo_title'] = 'Mine';
+	fresh();
+	T::same( 'human', \SEO_Suite\AI\Ownership::state( 'meta:title', 1 ), 'edited by hand' );
+};
+$tests['manual work comes first'] = static function () {
+	anthropic();
+	foreach ( array( 1, 2, 3 ) as $i ) { T::post( $i ); }
+	Queue::enqueue( 1, 'scan' );
+	Queue::enqueue( 2, 'scan' );
+	Queue::enqueue( 3, 'manual' );
+	T::same( array( 3, 1, 2 ), array_column( Store::next_queued( 9 ), 'object_id' ), 'order' );
+	Queue::enqueue( 2, 'manual' );
+	T::same( array( 2, 3, 1 ), array_column( Store::next_queued( 9 ), 'object_id' ), 'a waiting scan job is moved up' );
+};
+$tests['empty pages are not sent to the AI'] = static function () {
+	anthropic();
+	T::$filters['seo_suite_ai_min_words'] = array();
+	T::post( 1, '' );
+	T::$posts[1]['post_excerpt'] = '';
+	$id = Queue::enqueue( 1, 'manual' );
+	Queue::process( 1 );
+	T::same( array( 'skipped', array() ), array( row_status( $id ), T::$requests ), 'no request' );
+};
+$tests['what the AI wrote is kept after a reviewer edit'] = static function () {
+	T::post( 1 );
+	$id = proposal( array( item( 'meta:title', '', 'AI text' ) ) );
+	Applier::apply( $id, null, array( 'meta:title' => 'Reviewer text' ) );
+	T::same( array( 'AI text', 'Reviewer text' ), array( Store::get( $id )['payload']['items'][0]['ai'], title() ), 'both' );
+	T::same( 'human', \SEO_Suite\AI\Ownership::state( 'meta:title', 1 ), 'human now' );
+};
+$tests['fingerprints tell typos from rewrites'] = static function () {
+	$f = static function ( $a, $b ) { return \SEO_Suite\AI\Fingerprint::compare( \SEO_Suite\AI\Fingerprint::make( 'T', $a ), \SEO_Suite\AI\Fingerprint::make( 'T', $b ) ); };
+	$long = str_repeat( LONG . ' ', 1 ) . 'and we deliver it free inside the city within three working days after the order was paid in full';
+	T::same( 'none', $f( $long, '  ' . strtoupper( $long ) ), 'case and space' );
+	T::same( 'minor', $f( $long, str_replace( 'hand', 'hands', $long ) ), 'typo' );
+	T::same( 'major', $f( $long, $long . ' ' . str_repeat( 'more new words here now ', 8 ) ), 'a lot added' );
+	T::same( 'major', $f( $long, strrev( $long ) ), 'rewritten' );
+};
+
+$tests['words are counted in every script'] = static function () {
+	foreach ( array( 'আমাদের দোকানে ভালো মানের কাঠের চেয়ার' => 6, '我们的椅子很好' => 7, "don't - stop" => 2, '<h1>Red</h1><p>Oak</p>' => 2 ) as $text => $n ) {
+		T::same( $n, SEO_SuiteText::word_count( $text ), $text );
+	}
+};
+$tests['page parser reads content, not furniture'] = static function () {
+	if ( ! class_exists( 'DOMDocument' ) ) {
+		return;
+	}
+	$p = SEO_SuiteCrawlPage_Parser::parse( '<html><head><meta name="robots" content="noindex"><link rel="Canonical" href="/a"><script type="application/ld+json">{"@type":"Product","name":"Chair","offers":{"price":"99.00","priceCurrency":"usd","availability":"https://schema.org/InStock"}}</script><script type="application/ld+json">{bad</script></head><body><svg><title>icon</title></svg><nav><a href="https://www.s.test/x">Menu words</a></nav><main><h1>Red oak</h1><p>Two words</p></main><footer>Many footer words</footer></body></html>', 'https://s.test/p' );
+	T::same( array( 4, '', true, 'https://s.test/a', 1, 1 ), array( $p['word_count'], $p['title'], $p['noindex'], $p['canonical'], $p['schema_errors'], $p['internal_links'] ), 'facts' );
+	T::same( array( 'Chair', '99', 'USD', 'in' ), array( $p['product']['name'], $p['product']['price'], $p['product']['currency'], $p['product']['stock'] ), 'product' );
+};
+$tests['robots.txt and private addresses are respected'] = static function () {
+	$r = SEO_SuiteCrawlRobots::parse( "User-agent: *
+Disallow: /p/
+Allow: /p/ok
+Disallow: /*.pdf$
+User-agent: Other
+Disallow: /" );
+	T::same( array( true, false, true, false ), array_map( static function ( $p ) use ( $r ) { return SEO_SuiteCrawlRobots::allowed( $r, $p ); }, array( '/', '/p/x', '/p/ok1', '/a.pdf' ) ), 'rules' );
+	T::same( array( true, false, false, false, false ), array_map( array( 'SEO_SuiteCrawlFetcher', 'public_ip' ), array( '8.8.8.8', '10.0.0.1', '169.254.169.254', '::1', '100.64.0.1' ) ), 'addresses' );
+};
+
 foreach ( $tests as $name => $test ) {
 	T::$name = $name;
 	T::reset();

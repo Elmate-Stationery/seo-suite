@@ -27,6 +27,7 @@ final class Queue {
 		add_action( 'seo_suite_ai_settings_updated', array( $this, 'maybe_schedule' ) );
 		add_action( self::CRON, array( $this, 'tick' ) );
 		add_action( 'transition_post_status', array( $this, 'on_transition' ), 20, 3 );
+		add_action( 'post_updated', array( $this, 'on_update' ), 20, 1 );
 		add_action( Sync::CRON, array( 'SEO_Suite\AI\Store', 'purge' ) );
 		add_action( 'seo_suite_deactivated', array( __CLASS__, 'unschedule' ) );
 	}
@@ -60,11 +61,90 @@ final class Queue {
 		if ( ! Optimizer::allowed( $post_id, in_array( $run_mode, array( 'manual', 'insight' ), true ) ) ) {
 			return 0;
 		}
-		$open = Store::open_id( $post_id );
-		if ( $open ) {
-			return $open;
+		$asked = in_array( $run_mode, array( 'manual', 'insight', 'mcp' ), true );
+		foreach ( Store::open_rows( $post_id ) as $row ) {
+			if ( ! $asked ) {
+				return $row['id']; // Background work never adds to a page that is already being handled.
+			}
+			if ( self::same_request( $row['payload'], $payload ) && 'pending' !== $row['status'] ) {
+				if ( 'queued' === $row['status'] && $row['run_mode'] !== $run_mode ) {
+					Store::update( $row['id'], array( 'run_mode' => $run_mode ) ); // Move it ahead of background work.
+				}
+				return $row['id'];
+			}
+		}
+		if ( ! $asked && self::cooling( $post_id ) ) {
+			return 0;
 		}
 		return Store::insert( $post_id, 'queued', $run_mode, $payload );
+	}
+
+	/** Store a ready-made suggestion; older waiting items for the same fields make room for it. */
+	public static function propose( $post_id, $run_mode, array $payload ) {
+		$keys = array_column( isset( $payload['items'] ) ? $payload['items'] : array(), 'key' );
+		foreach ( Store::open_rows( $post_id ) as $row ) {
+			if ( 'pending' === $row['status'] ) {
+				self::close_items( $row, 'replaced', __( 'Replaced by a newer suggestion.', 'seo-suite' ), $keys );
+			}
+		}
+		$payload['fp'] = Fingerprint::of( $post_id );
+		return Store::insert( $post_id, 'pending', $run_mode, $payload );
+	}
+
+	private static function same_request( array $a, array $b ) {
+		$pick = static function ( array $p ) {
+			$fields = isset( $p['fields'] ) ? (array) $p['fields'] : array();
+			sort( $fields );
+			return array( $fields, isset( $p['keyword'] ) ? trim( (string) $p['keyword'] ) : '' );
+		};
+		return $pick( $a ) === $pick( $b );
+	}
+
+	/** Waiting time after the last result. A real rewrite of the page ends it early. */
+	public static function cooling( $post_id ) {
+		$row = Store::cooling_row( $post_id );
+		if ( ! $row ) {
+			return false;
+		}
+		return ! isset( $row['payload']['fp'] ) || 'major' !== Fingerprint::compare( $row['payload']['fp'], Fingerprint::of( $post_id ) );
+	}
+
+	/** A page was saved: suggestions made for its old text are outdated after a real rewrite. */
+	public function on_update( $post_id ) {
+		if ( Applier::$busy || ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) ) {
+			return;
+		}
+		$now = null;
+		foreach ( Store::open_rows( $post_id ) as $row ) {
+			if ( 'pending' !== $row['status'] || ! isset( $row['payload']['fp'] ) ) {
+				continue;
+			}
+			$now = null === $now ? Fingerprint::of( $post_id ) : $now;
+			if ( 'major' === Fingerprint::compare( $row['payload']['fp'], $now ) ) {
+				self::close_items( $row, 'outdated', __( 'The page was rewritten after this suggestion was made.', 'seo-suite' ) );
+			}
+		}
+	}
+
+	/** Close the items that still wait in a row: "outdated" (page rewritten) or "replaced" (newer suggestion). */
+	private static function close_items( array $row, $how, $note, $keys = null ) {
+		$items   = isset( $row['payload']['items'] ) ? $row['payload']['items'] : array();
+		$applied = false;
+		$left    = false;
+		foreach ( $items as $n => $i ) {
+			if ( in_array( $i['status'], array( 'pending', 'stale' ), true ) ) {
+				if ( null !== $keys && ! in_array( $i['key'], $keys, true ) ) {
+					$left = true;
+					continue;
+				}
+				$items[ $n ]['status'] = 'outdated' === $how ? 'stale' : 'replaced';
+				$items[ $n ]['why']    = 'outdated' === $how ? 'rewritten' : 'newer';
+			} elseif ( 'applied' === $i['status'] ) {
+				$applied = true;
+			}
+		}
+		$status = $left ? 'pending' : ( $applied && 'replaced' === $how ? 'applied' : $how );
+		Store::update( $row['id'], array( 'payload' => array_merge( $row['payload'], array( 'items' => $items ) ), 'status' => $status, 'note' => $left ? $row['note'] : $note ) );
 	}
 
 	public function on_transition( $new, $old, $post ) {
@@ -233,6 +313,23 @@ final class Queue {
 			return 'busy';
 		}
 
+		// One job per page, and never pay twice for the same request.
+		foreach ( Store::open_rows( $post_id ) as $other ) {
+			if ( $other['id'] === $id ) {
+				continue;
+			}
+			if ( 'running' === $other['status'] && strtotime( $other['updated_at'] . ' UTC' ) > time() - Store::STALE_AFTER ) {
+				Store::update( $id, array( 'status' => 'queued' ) );
+				return 'busy';
+			}
+			// Written by a job that started after this request was made.
+			$newer = ! empty( $other['payload']['job'] ) && $other['payload']['job'] > $row['created_at'];
+			if ( 'pending' === $other['status'] && ( ! $manual || ( $newer && self::same_request( $other['payload'], $row['payload'] ) ) ) ) {
+				Store::update( $id, array( 'status' => 'skipped', 'note' => __( 'A suggestion for this page is already waiting.', 'seo-suite' ) ) );
+				return 'skipped';
+			}
+		}
+
 		if ( ! Optimizer::allowed( $post_id, $manual ) ) {
 			Store::update( $id, array( 'status' => 'skipped', 'note' => __( 'This content is not eligible (status, type, password or noindex).', 'seo-suite' ) ) );
 			return 'skipped';
@@ -241,7 +338,10 @@ final class Queue {
 		$tries = isset( $row['payload']['attempts'] ) ? (int) $row['payload']['attempts'] : 0;
 		unset( $row['payload']['attempts'] );
 
-		$args = array( 'all' => $manual );
+		// "Only fill empty fields" also holds for pages a person sent.
+		$args = array( 'all' => $manual && 'empty_only' !== Settings::get( 'overwrite' ), 'background' => ! $manual );
+		$fp   = Fingerprint::of( $post_id );
+		$job  = gmdate( 'Y-m-d H:i:s' );
 		if ( ! empty( $row['payload']['fields'] ) ) {
 			unset( $args['all'] );
 			$args['fields'] = (array) $row['payload']['fields'];
@@ -257,6 +357,10 @@ final class Queue {
 			}
 			$problem = self::service_problem( $res );
 			if ( ! $problem ) {
+				if ( 'seo_suite_ai_thin' === $res->get_error_code() ) {
+					Store::update( $id, array( 'status' => 'skipped', 'note' => $res->get_error_message(), 'payload' => array_merge( $row['payload'], array( 'fp' => $fp ) ) ) );
+					return 'skipped';
+				}
 				self::resume(); // The service answered; only this page is the problem.
 				Store::update( $id, array( 'status' => 'failed', 'note' => $res->get_error_message(), 'payload' => $row['payload'] ) );
 				return 'failed';
@@ -275,10 +379,16 @@ final class Queue {
 			self::resume();
 		}
 		if ( ! $res['changes'] ) {
-			Store::update( $id, array( 'status' => 'skipped', 'note' => __( 'Nothing to improve.', 'seo-suite' ), 'provider' => $res['provider'], 'model' => $res['model'], 'tokens_in' => $res['tokens_in'], 'tokens_out' => $res['tokens_out'] ) );
+			Store::update( $id, array( 'status' => 'skipped', 'note' => __( 'Nothing to improve.', 'seo-suite' ), 'payload' => array_merge( $row['payload'], array( 'fp' => $fp ) ), 'provider' => $res['provider'], 'model' => $res['model'], 'tokens_in' => $res['tokens_in'], 'tokens_out' => $res['tokens_out'] ) );
 			return 'skipped';
 		}
 
+		$new_keys = array_column( $res['changes'], 'key' );
+		foreach ( Store::open_rows( $post_id ) as $other ) {
+			if ( $other['id'] !== $id && 'pending' === $other['status'] ) {
+				self::close_items( $other, 'replaced', __( 'Replaced by a newer suggestion.', 'seo-suite' ), $new_keys );
+			}
+		}
 		Store::update(
 			$id,
 			array(
@@ -288,6 +398,8 @@ final class Queue {
 					array(
 						'items'     => $res['changes'],
 						'rationale' => $res['rationale'],
+						'fp'        => $fp,
+						'job'       => $job,
 					)
 				),
 				'provider'   => $res['provider'],
@@ -302,7 +414,11 @@ final class Queue {
 		if ( 'review' !== $mode ) {
 			$keys = array();
 			foreach ( $res['changes'] as $c ) {
-				if ( 'auto_all' === $mode || ! Applier::is_content_key( $c['key'] ) ) {
+				// Page text is never published without a person, in any mode.
+				if ( Applier::is_content_key( $c['key'] ) || ( 'empty_only' === Settings::get( 'overwrite' ) && '' !== $c['old'] ) ) {
+					continue;
+				}
+				if ( in_array( Ownership::state( $c['key'], $post_id, $c['old'] ), array( 'empty', 'ai' ), true ) ) {
 					$keys[] = $c['key'];
 				}
 			}
@@ -339,10 +455,10 @@ final class Queue {
 		foreach ( (array) $ids as $post_id ) {
 			$post_id = (int) $post_id;
 			$cursor  = $post_id;
-			if ( ! Optimizer::allowed( $post_id ) || Store::open_id( $post_id ) || Store::recent_exists( $post_id, 30 ) ) {
+			if ( ! Optimizer::allowed( $post_id ) || Store::open_id( $post_id ) || self::cooling( $post_id ) ) {
 				continue;
 			}
-			if ( Optimizer::needs( $post_id ) && Store::insert( $post_id, 'queued', 'scan' ) ) {
+			if ( Optimizer::needs( $post_id, true ) && Store::insert( $post_id, 'queued', 'scan' ) ) {
 				$queued++;
 			}
 		}

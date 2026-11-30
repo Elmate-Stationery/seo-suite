@@ -19,8 +19,8 @@ final class Sync {
 	public function register() {
 		add_action( 'save_post', array( $this, 'on_save_post' ), 99, 2 );
 		add_action( 'deleted_post', array( $this, 'on_delete_post' ) );
-		add_action( 'created_term', array( $this, 'on_term_saved' ), 99, 3 );
-		add_action( 'edited_term', array( $this, 'on_term_saved' ), 99, 3 );
+		// saved_term runs after created_{taxonomy}/edited_{taxonomy}, where the SEO fields are stored.
+		add_action( 'saved_term', array( $this, 'on_term_saved' ), 99, 3 );
 		add_action( 'delete_term', array( $this, 'on_term_deleted' ), 10, 3 );
 		add_action( 'init', array( $this, 'schedule' ) );
 		add_action( self::CRON, array( $this, 'daily' ) );

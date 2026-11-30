@@ -222,7 +222,7 @@ final class AI_Controller {
 			'pending' => array( 'pending' ),
 			'applied' => array( 'applied', 'reverted' ),
 			'queued'  => array( 'queued', 'running' ),
-			'failed'  => array( 'failed', 'skipped', 'rejected' ),
+			'failed'  => array( 'failed', 'skipped', 'rejected', 'outdated', 'replaced' ),
 			'all'     => array(),
 		);
 		$statuses = isset( $statuses[ $filter ] ) ? $statuses[ $filter ] : $statuses['pending'];
@@ -271,11 +271,19 @@ final class AI_Controller {
 
 	public function requeue( \WP_REST_Request $r ) {
 		$row = Store::get( (int) $r['id'] );
-		if ( ! $row || ! in_array( $row['status'], array( 'failed', 'skipped', 'rejected' ), true ) ) {
+		if ( ! $row || ! in_array( $row['status'], array( 'failed', 'skipped', 'rejected', 'outdated', 'replaced' ), true ) ) {
 			return new \WP_Error( 'seo_suite_ai_missing', __( 'Proposal not found.', 'seo-suite' ), array( 'status' => 404 ) );
 		}
-		Store::update( $row['id'], array( 'status' => 'queued', 'run_mode' => 'manual', 'note' => '' ) );
-		return rest_ensure_response( array( 'queued' => true ) );
+		if ( ! current_user_can( 'edit_post', $row['object_id'] ) ) {
+			return new \WP_Error( 'seo_suite_forbidden', __( 'You cannot edit this content.', 'seo-suite' ), array( 'status' => 403 ) );
+		}
+		// A new row keeps the history of the old one.
+		$keep = array_intersect_key( $row['payload'], array( 'fields' => 1, 'keyword' => 1 ) );
+		$id   = Queue::enqueue( $row['object_id'], 'manual', $keep );
+		if ( ! $id ) {
+			return new \WP_Error( 'seo_suite_ai_notallowed', __( 'The AI agent is not enabled for this content type.', 'seo-suite' ), array( 'status' => 400 ) );
+		}
+		return rest_ensure_response( array( 'queued' => true, 'id' => $id ) );
 	}
 
 	/** Apply every pending SEO-field item (not page text) for the whole queue. */

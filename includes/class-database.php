@@ -12,7 +12,7 @@ defined( 'ABSPATH' ) || exit;
 final class Database {
 
 	/** Bump when the schema changes. */
-	const VERSION = '2';
+	const VERSION = '3';
 
 	/** Table slugs. Final name is {$wpdb->prefix}seo_{slug}. */
 	const TABLES = array(
@@ -26,6 +26,7 @@ final class Database {
 		'expiring_store',
 		'ai_proposals',
 		'ai_log',
+		'indexnow',
 	);
 
 	public static function table( $slug ) {
@@ -234,6 +235,24 @@ final class Database {
   PRIMARY KEY  (id),
   KEY created_at (created_at),
   KEY kind_created (kind,created_at)
+) $c;";
+
+		$sql[] = "CREATE TABLE {$t['indexnow']} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  url text NOT NULL,
+  url_hash char(32) NOT NULL,
+  post_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  reason varchar(20) NOT NULL DEFAULT '',
+  status varchar(20) NOT NULL DEFAULT 'queued',
+  code smallint(5) unsigned NOT NULL DEFAULT 0,
+  note varchar(190) NOT NULL DEFAULT '',
+  tries tinyint(3) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  next_at datetime NOT NULL,
+  sent_at datetime DEFAULT NULL,
+  PRIMARY KEY  (id),
+  KEY url_hash (url_hash),
+  KEY status_next (status,next_at)
 ) $c;";
 
 		foreach ( $sql as $statement ) {

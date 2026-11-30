@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.8.1
+Stable tag: 0.8.2
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -19,8 +19,22 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * Importers for Yoast SEO, Rank Math, All in One SEO and SEOPress
 * Blocks: FAQ, How-to, Breadcrumbs, Siblings, Subpages
 * Setup wizard, task list, alert center, dashboard widget, admin bar menu, multisite overview
+* AI agent (Claude, ChatGPT, Gemini, or any compatible service such as DeepSeek, Mistral, Grok, OpenRouter or a local model): SEO titles, descriptions, keyphrases, social text, alt text, excerpts, product descriptions and FAQs, with review, approval and revert
+* Google Search Console: clicks, impressions, click-through rate and position per page, with insights for near-page-one, low click-through, declining and competing pages
+* Keyword ideas from real autocomplete queries and competitor page analysis. No invented search volume, difficulty or rankings
+* MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 0.8.2 =
+* Safety: text you save while the AI is working is never overwritten; automatic mode only fills empty fields or replaces the agent's own text. Titles, excerpts, product descriptions and FAQs always wait for approval ("Auto-apply everything" is gone).
+* Safety: suggestions are marked out of date when the page is rewritten, reverted or failed pages get a cool-down, and the same page is never paid for twice.
+* Safety: nothing is written from a title alone. Nearly empty pages are skipped with a reason.
+* Research: no AI "difficulty", word-count targets or unproven trends. Each keyword says where it came from; news needs a source.
+* Research: main content is measured (not menus and footers), your page the same way as theirs; robots, product data, broken structured data and JavaScript-only pages are recognised. Competitor requests honour robots.txt and do not reveal your website.
+* IndexNow: a queue with retries that reads the answer, tells the real address when a page is unpublished, moved or deleted, covers categories and SEO changes, and stays silent for typos and stock updates.
+* XML sitemap: last-changed dates follow real changes and cover categories and authors; cart, checkout, account and pages with another canonical are left out.
+* Fix: category SEO fields reach the index on the same save; drafts and trashed pages no longer count as incoming links; word counts for Bengali, Hindi, Arabic, Chinese, Japanese, Thai and others.
 
 = 0.8.1 =
 * Fix: "Apply anyway" works on suggestions held back because the page changed, and revert restores the text that was overwritten.
@@ -41,7 +55,7 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * Editor panel: suggest title / description / keyphrase for the page you are editing.
 * API keys are stored encrypted, outside the exported settings, or can be set as constants in wp-config.php.
 
-= 0.8.0 =
+= 0.7.0 =
 * Every page gets a meta description: tagline, excerpt or the start of the content is used when none is set (setting: Site basics).
 * Tools > Health check: tests homepage, robots.txt, sitemap and llms.txt for status, speed and content problems.
 * Optional static llms.txt file; one-click static robots.txt.

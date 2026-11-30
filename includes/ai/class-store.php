@@ -16,6 +16,9 @@ final class Store {
 	/** Proposal states. */
 	const OPEN_STATES = array( 'queued', 'running', 'pending' );
 
+	/** Requests a person made come before background work. */
+	const URGENT = "'manual','mcp','insight'";
+
 	/** A running row older than this (seconds) was left behind by a crashed worker. */
 	const STALE_AFTER = 1800;
 
@@ -115,7 +118,7 @@ final class Store {
 		$t   = self::t( 'ai_proposals' );
 		$cut = gmdate( 'Y-m-d H:i:s', time() - self::STALE_AFTER );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE status = 'queued' OR (status = 'running' AND updated_at < %s) ORDER BY id ASC LIMIT %d", $cut, (int) $limit ), ARRAY_A );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE status = 'queued' OR (status = 'running' AND updated_at < %s) ORDER BY (run_mode IN (" . self::URGENT . ")) DESC, id ASC LIMIT %d", $cut, (int) $limit ), ARRAY_A );
 		return array_map( array( __CLASS__, 'decode' ), (array) $rows );
 	}
 
@@ -138,13 +141,29 @@ final class Store {
 		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND status IN ('queued','running','pending') LIMIT 1", (int) $object_id ) );
 	}
 
-	/** True when the page was handled recently (so scans do not keep re-queuing it). */
-	public static function recent_exists( $object_id, $days = 30 ) {
+	/** All open rows of a page, oldest first. */
+	public static function open_rows( $object_id ) {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND status IN ('queued','running','pending') ORDER BY id ASC", (int) $object_id ), ARRAY_A );
+		return array_map( array( __CLASS__, 'decode' ), (array) $rows );
+	}
+
+	/** The newest finished row of a page that is still inside its waiting time, or null. */
+	public static function cooling_row( $object_id, $days = 30 ) {
 		global $wpdb;
 		$t   = self::t( 'ai_proposals' );
-		$cut = gmdate( 'Y-m-d H:i:s', time() - (int) $days * DAY_IN_SECONDS );
+		$cut = static function ( $d ) {
+			return gmdate( 'Y-m-d H:i:s', time() - (int) $d * DAY_IN_SECONDS );
+		};
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND status IN ('queued','running','pending','applied','rejected','skipped') AND created_at >= %s LIMIT 1", (int) $object_id, $cut ) );
+		return self::decode( $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE object_type = 'post' AND object_id = %d AND ( ( status IN ('applied','rejected','skipped','outdated','replaced') AND updated_at >= %s ) OR ( status = 'failed' AND updated_at >= %s ) OR ( status = 'reverted' AND updated_at >= %s ) ) ORDER BY id DESC LIMIT 1", (int) $object_id, $cut( $days ), $cut( 7 ), $cut( 90 ) ), ARRAY_A ) );
+	}
+
+	/** True when the page was handled recently (so scans do not keep re-queuing it). */
+	public static function recent_exists( $object_id, $days = 30 ) {
+		return self::open_id( $object_id ) || null !== self::cooling_row( $object_id, $days );
 	}
 
 	/* Log ---------------------------------------------------------------- */
@@ -198,7 +217,7 @@ final class Store {
 		$prop = self::t( 'ai_proposals' );
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$log}` WHERE created_at < %s", gmdate( 'Y-m-d H:i:s', time() - 90 * DAY_IN_SECONDS ) ) );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('rejected','skipped','failed') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 60 * DAY_IN_SECONDS ) ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('rejected','skipped','failed','outdated','replaced') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 60 * DAY_IN_SECONDS ) ) );
 		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('applied','reverted') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 365 * DAY_IN_SECONDS ) ) );
 		// phpcs:enable
 	}

@@ -22,18 +22,28 @@ final class Woocommerce {
 			return;
 		}
 		add_filter( 'seo_suite_robots', array( $this, 'robots' ), 10, 2 );
+		add_filter( 'seo_suite_sitemap_excluded_posts', array( $this, 'sitemap' ), 10, 2 );
 		add_filter( 'seo_suite_schema_graph', array( $this, 'schema' ), 10, 2 );
 		add_filter( 'seo_suite_social', array( $this, 'social' ), 10, 2 );
 	}
 
+	/** Cart, checkout and account pages: never in search results, never in the sitemap. */
+	public static function private_pages() {
+		if ( ! function_exists( 'wc_get_page_id' ) ) {
+			return array();
+		}
+		return array_values( array_filter( array_map( 'intval', array( wc_get_page_id( 'cart' ), wc_get_page_id( 'checkout' ), wc_get_page_id( 'myaccount' ) ) ), static function ( $id ) { return $id > 0; } ) );
+	}
+
 	public function robots( $r, $ctx ) {
-		if ( 'post' === $ctx['type'] && function_exists( 'wc_get_page_id' ) ) {
-			$ids = array( wc_get_page_id( 'cart' ), wc_get_page_id( 'checkout' ), wc_get_page_id( 'myaccount' ) );
-			if ( in_array( (int) $ctx['post']->ID, array_map( 'intval', $ids ), true ) ) {
-				$r['index'] = false;
-			}
+		if ( 'post' === $ctx['type'] && in_array( (int) $ctx['post']->ID, self::private_pages(), true ) ) {
+			$r['index'] = false;
 		}
 		return $r;
+	}
+
+	public function sitemap( $ids, $post_type ) {
+		return 'page' === $post_type ? array_merge( (array) $ids, self::private_pages() ) : $ids;
 	}
 
 	private function product( $ctx ) {

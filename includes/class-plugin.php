@@ -58,6 +58,7 @@ final class Plugin {
 			new Technical\Robots_Txt(),
 			new Technical\Sitemaps(),
 			new Technical\Llms_Txt(),
+			new Technical\Change_Tracker(),
 			new Technical\Index_Now(),
 			new Technical\Headless(),
 			new Blocks\Blocks(),

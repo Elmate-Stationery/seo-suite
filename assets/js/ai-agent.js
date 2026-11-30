@@ -196,7 +196,7 @@
 		not_in_text: 'Keyphrase not found in the page text',
 		much_shorter: 'Much shorter than the current text'
 	};
-	var STATE_LABEL = { applied: 'Applied', rejected: 'Rejected', stale: 'Changed since the suggestion, not applied', kept: 'Edited after it was applied, not reverted', reverted: 'Reverted', failed: 'Failed' };
+	var STATE_LABEL = { applied: 'Applied', rejected: 'Rejected', stale: 'Changed since the suggestion, not applied', outdated: 'Page was rewritten, suggestion is out of date', replaced: 'Replaced by a newer suggestion', kept: 'Edited after it was applied, not reverted', reverted: 'Reverted', failed: 'Failed' };
 
 	var review = { status: 'pending', page: 1 };
 
@@ -311,7 +311,7 @@
 					if ( window.confirm( __( 'Put the previous values back?' ) ) ) { post( 'ai/proposals/' + p.id + '/revert', {} ); }
 				} ) );
 			}
-			if ( [ 'failed', 'skipped', 'rejected' ].indexOf( p.status ) !== -1 ) {
+			if ( [ 'failed', 'skipped', 'rejected', 'outdated', 'replaced' ].indexOf( p.status ) !== -1 ) {
 				actions.appendChild( btn( __( 'Try again' ), 'seo-button--secondary', function () {
 					statusEl( msg, __( 'Queued.' ), 'ok' );
 					api( 'ai/proposals/' + p.id + '/requeue', 'POST', {} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } );
@@ -328,7 +328,7 @@
 
 	function researchTab() {
 		rootEl.textContent = '';
-		var kw = card( __( 'Keyword ideas' ), __( 'Real Google autocomplete queries plus AI analysis (with web search when enabled). There is no search-volume data here; difficulty is an estimate.' ) );
+		var kw = card( __( 'Keyword ideas' ), __( 'Real Google autocomplete queries plus AI analysis (with web search when enabled). Search volume, difficulty and rankings: no data from these sources, so none is shown.' ) );
 		var seed = h( 'input', { type: 'text', 'class': 'seo-input', placeholder: __( 'Topic or keyword, e.g. leather wallets' ) } );
 		var lang = h( 'input', { type: 'text', 'class': 'seo-input seo-input--short', placeholder: __( 'Language (optional)' ) } );
 		var country = h( 'input', { type: 'text', 'class': 'seo-input seo-input--short', placeholder: __( 'Country (optional)' ) } );
@@ -379,14 +379,15 @@
 	}
 
 	function renderKeywords( out, r ) {
-		if ( ! r.web_search ) { out.appendChild( note( __( 'Web search was off, so "trending" is limited to what the model already knows.' ) ) ); }
+		if ( r.metrics ) { out.appendChild( note( r.metrics ) ); }
+		if ( ! r.web_search ) { out.appendChild( note( __( 'Web search was off, so there are no recent developments with sources.' ) ) ); }
 		if ( r.notes ) { out.appendChild( note( r.notes, 'ok' ) ); }
 		if ( r.keywords.length ) {
-			section( out, __( 'Keyword ideas' ), table( [ __( 'Keyword' ), __( 'Intent' ), __( 'Difficulty (estimate)' ), __( 'Why' ), __( 'Content idea' ) ],
-				r.keywords.map( function ( k ) { return [ k.keyword, k.intent, k.difficulty_estimate, k.why, k.content_idea ]; } ) ) );
+			section( out, __( 'Keyword ideas' ), table( [ __( 'Keyword' ), __( 'Where it comes from' ), __( 'Intent (AI reading)' ), __( 'Why' ), __( 'Content idea' ) ],
+				r.keywords.map( function ( k ) { return [ k.keyword, k.source === 'autocomplete' ? __( 'Google autocomplete (real query)' ) : __( 'AI idea, not measured' ), k.intent, k.why, k.content_idea ]; } ) ) );
 		}
-		if ( r.trending.length ) {
-			section( out, __( 'Trending now' ), table( [ __( 'Topic' ), __( 'Why now' ), __( 'Source' ) ], r.trending.map( function ( t ) { return [ t.topic, t.why_now, t.source ]; } ) ) );
+		if ( r.news.length ) {
+			section( out, __( 'Recent developments (with source)' ), table( [ __( 'Topic' ), __( 'Why now' ), __( 'Source' ) ], r.news.map( function ( t ) { return [ t.topic, t.why_now, t.source ]; } ) ) );
 		}
 		if ( r.questions.length ) { section( out, __( 'Questions people ask' ), list( r.questions ) ); }
 		if ( r.suggestions.length ) { section( out, __( 'Google autocomplete (real queries)' ), list( r.suggestions ) ); }
@@ -394,9 +395,9 @@
 
 	function renderCompetitors( out, r ) {
 		if ( r.summary ) { out.appendChild( note( r.summary, 'ok' ) ); }
-		section( out, __( 'Measured data' ), table( [ __( 'Page' ), __( 'Title' ), __( 'Words' ), __( 'H2 headings' ), __( 'Schema types' ) ],
+		section( out, __( 'Measured data' ), table( [ __( 'Page' ), __( 'Title' ), __( 'Words in main content' ), __( 'H2 headings' ), __( 'Schema types' ) ],
 			( r.own ? [ r.own ] : [] ).concat( r.competitors ).map( function ( p, i ) {
-				var label = r.own && i === 0 ? __( 'Your page' ) : p.url;
+				var label = r.own && i === 0 ? ( p.measured === 'stored' ? __( 'Your page (stored text; the live page could not be read)' ) : __( 'Your page' ) ) : p.url;
 				if ( p.error ) { return [ label, p.error, '', '', '' ]; }
 				return [ label, p.title, p.word_count, ( p.h2 || [] ).length, ( p.schema_types || [] ).join( ', ' ) ];
 			} ) ) );
@@ -405,7 +406,6 @@
 		if ( r.descriptions.length ) { section( out, __( 'Meta description ideas' ), list( r.descriptions ) ); }
 		if ( r.headings.length ) { section( out, __( 'Headings to add' ), list( r.headings ) ); }
 		if ( r.schema.length ) { section( out, __( 'Schema ideas' ), list( r.schema ) ); }
-		if ( r.word_target ) { out.appendChild( h( 'p', { text: fmt( 'Suggested length: about %d words.', r.word_target ) } ) ); }
 		if ( r.quick_wins.length ) { section( out, __( 'Quick wins' ), list( r.quick_wins ) ); }
 	}
 

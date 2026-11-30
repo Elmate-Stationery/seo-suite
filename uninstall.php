@@ -19,7 +19,7 @@ function seo_suite_uninstall_site() {
 		return;
 	}
 
-	foreach ( array( 'indexables', 'indexable_hierarchy', 'primary_terms', 'links', 'prominent_words', 'redirects', '404_logs', 'expiring_store', 'ai_proposals', 'ai_log' ) as $slug ) {
+	foreach ( array( 'indexables', 'indexable_hierarchy', 'primary_terms', 'links', 'prominent_words', 'redirects', '404_logs', 'expiring_store', 'ai_proposals', 'ai_log', 'indexnow' ) as $slug ) {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . $wpdb->prefix . 'seo_' . $slug . '`' );
 	}
@@ -51,7 +51,9 @@ function seo_suite_uninstall_site() {
 			$admin->remove_cap( $cap );
 		}
 	}
-	wp_clear_scheduled_hook( 'seo_suite_ai_tick' );
+	foreach ( array( 'seo_suite_ai_tick', 'seo_suite_indexnow' ) as $hook ) {
+		wp_clear_scheduled_hook( $hook );
+	}
 	remove_role( 'seo_manager' );
 	remove_role( 'seo_editor' );
 }

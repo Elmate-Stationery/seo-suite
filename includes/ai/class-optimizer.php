@@ -57,8 +57,12 @@ final class Optimizer {
 		return $out;
 	}
 
-	/** Field groups this page should get, according to the overwrite policy. */
-	public static function needs( $post ) {
+	/**
+	 * Field groups this page should get, according to the overwrite policy.
+	 *
+	 * @param bool $background Scans and publish jobs never redo the agent's own text.
+	 */
+	public static function needs( $post, $background = false ) {
 		$post = get_post( $post );
 		if ( ! $post ) {
 			return array();
@@ -68,40 +72,43 @@ final class Optimizer {
 		$improve = 'improve' === $policy;
 		$out     = array();
 		$id      = $post->ID;
+		$own     = static function ( $key ) use ( $id, $background ) {
+			return $background && Ownership::is_ai( $key, $id );
+		};
 
 		if ( Settings::get( 'f_seo_title' ) ) {
 			$title = (string) Meta::post( $id, 'title' );
 			$l     = '' === $title ? 0 : self::len( Replace_Vars::replace( $title, Context::for_post( $post ) ) );
-			if ( $always || '' === $title || ( $improve && ( $l < 25 || $l > 65 ) ) ) {
+			if ( ( $always && ! $own( 'meta:title' ) ) || '' === $title || ( $improve && ( $l < 25 || $l > 65 ) && ! Ownership::is_ai( 'meta:title', $id ) ) ) {
 				$out[] = 'seo_title';
 			}
 		}
 		if ( Settings::get( 'f_metadesc' ) ) {
 			$desc = (string) Meta::post( $id, 'metadesc' );
 			$l    = self::len( $desc );
-			if ( $always || '' === $desc || ( $improve && ( $l < 100 || $l > 165 ) ) ) {
+			if ( ( $always && ! $own( 'meta:metadesc' ) ) || '' === $desc || ( $improve && ( $l < 70 || $l > 165 ) && ! Ownership::is_ai( 'meta:metadesc', $id ) ) ) {
 				$out[] = 'metadesc';
 			}
 		}
-		if ( Settings::get( 'f_focuskw' ) && ( $always || '' === (string) Meta::post( $id, 'focuskw' ) ) ) {
+		if ( Settings::get( 'f_focuskw' ) && ( ( $always && ! $own( 'meta:focuskw' ) ) || '' === (string) Meta::post( $id, 'focuskw' ) ) ) {
 			$out[] = 'focuskw';
 		}
-		if ( Settings::get( 'f_social' ) && ( $always || '' === (string) Meta::post( $id, 'og_title' ) || '' === (string) Meta::post( $id, 'og_desc' ) ) ) {
+		if ( Settings::get( 'f_social' ) && ( ( $always && ! ( $own( 'meta:og_title' ) && $own( 'meta:og_desc' ) ) ) || '' === (string) Meta::post( $id, 'og_title' ) || '' === (string) Meta::post( $id, 'og_desc' ) ) ) {
 			$out[] = 'social';
 		}
-		if ( Settings::get( 'f_image_alt' ) && self::images( $post, $always ) ) {
+		if ( Settings::get( 'f_image_alt' ) && self::images( $post, $always && ! $background ) ) {
 			$out[] = 'image_alt';
 		}
 		if ( Settings::get( 'f_page_title' ) ) {
 			$l = self::len( $post->post_title );
-			if ( $always || ( $improve && ( $l < 25 || $l > 80 ) ) ) {
+			if ( ( $always && ! $own( 'post:post_title' ) ) || ( $improve && ( $l < 25 || $l > 80 ) && ! Ownership::is_ai( 'post:post_title', $id ) ) ) {
 				$out[] = 'page_title';
 			}
 		}
-		if ( Settings::get( 'f_excerpt' ) && ( $always || '' === trim( (string) $post->post_excerpt ) ) ) {
+		if ( Settings::get( 'f_excerpt' ) && ( ( $always && ! $own( 'post:post_excerpt' ) ) || '' === trim( (string) $post->post_excerpt ) ) ) {
 			$out[] = 'excerpt';
 		}
-		if ( Settings::get( 'f_product_desc' ) && 'product' === $post->post_type && self::can_rewrite_body( $post ) && ( $always || Text::word_count( $post->post_content ) < 80 ) ) {
+		if ( Settings::get( 'f_product_desc' ) && 'product' === $post->post_type && self::can_rewrite_body( $post ) && ( ( $always && ! $own( 'post:post_content' ) ) || '' === Text::plain( $post->post_content ) || ( $improve && Text::word_count( $post->post_content ) < 80 && ! Ownership::is_ai( 'post:post_content', $id ) ) ) ) {
 			$out[] = 'product_desc';
 		}
 		return $out;
@@ -200,7 +207,7 @@ final class Optimizer {
 				$want = array_values( array_diff( $want, array( 'product_desc' ) ) );
 			}
 		} else {
-			$want = self::needs( $post );
+			$want = self::needs( $post, ! empty( $args['background'] ) );
 		}
 		if ( ! empty( $args['meta_only'] ) ) {
 			$want = array_values( array_intersect( $want, array( 'seo_title', 'metadesc', 'focuskw', 'social' ) ) );
@@ -216,6 +223,14 @@ final class Optimizer {
 		);
 		if ( ! $want ) {
 			return $empty;
+		}
+
+		// Nothing to read means nothing to base text on: the AI would have to make it up from the title.
+		if ( array_diff( $want, array( 'image_alt' ) ) && self::evidence_words( $post, $args ) < self::min_words() ) {
+			$want = array_values( array_intersect( $want, array( 'image_alt' ) ) );
+			if ( ! $want ) {
+				return self::thin_error();
+			}
 		}
 
 		$images = in_array( 'image_alt', $want, true ) ? self::images( $post, 'always' === Settings::get( 'overwrite' ) ) : array();
@@ -257,13 +272,21 @@ final class Optimizer {
 			}
 		}
 
-		$res = Client::ask( 'generate', $post->ID, self::system_prompt(), self::user_prompt( $post, $want, $images, $args, $vision ), $opts );
+		$before = self::snapshot( $post->ID, $images );
+		$res    = Client::ask( 'generate', $post->ID, self::system_prompt(), self::user_prompt( $post, $want, $images, $args, $vision ), $opts );
 		if ( is_wp_error( $res ) ) {
 			return $res;
 		}
 
 		$data    = is_array( $res['data'] ) ? $res['data'] : array();
-		$changes = self::to_changes( $post, $want, $images, $data );
+		$changes = array();
+		foreach ( self::to_changes( $post, $want, $images, $data ) as $c ) {
+			// Compare later with what was there when the AI read the page, not with an edit made meanwhile.
+			$c['old'] = isset( $before[ $c['key'] ] ) ? $before[ $c['key'] ] : $c['old'];
+			if ( $c['old'] !== $c['new'] ) {
+				$changes[] = $c;
+			}
+		}
 		return array(
 			'changes'    => $changes,
 			'rationale'  => isset( $data['rationale'] ) ? mb_substr( sanitize_text_field( (string) $data['rationale'] ), 0, 300 ) : '',
@@ -272,6 +295,69 @@ final class Optimizer {
 			'provider'   => $res['provider'],
 			'model'      => $res['model'],
 		);
+	}
+
+	private static function snapshot( $post_id, array $images ) {
+		$out = array();
+		foreach ( array( 'meta:title', 'meta:metadesc', 'meta:focuskw', 'meta:og_title', 'meta:og_desc', 'post:post_title', 'post:post_excerpt', 'post:post_content' ) as $key ) {
+			$out[ $key ] = Applier::current( $key, $post_id );
+		}
+		foreach ( $images as $img ) {
+			$out[ 'alt:' . $img['id'] ] = $img['alt'];
+		}
+		return $out;
+	}
+
+	/* Evidence ------------------------------------------------------------ */
+
+	/** Fewer words than this and the page is treated as empty. */
+	public static function min_words() {
+		return (int) apply_filters( 'seo_suite_ai_min_words', 20 );
+	}
+
+	/** Words the AI could base its text on: body, builder text, excerpt, product data and the owner's notes. */
+	public static function evidence_words( $post, array $args = array() ) {
+		$post = get_post( $post );
+		if ( ! $post ) {
+			return 0;
+		}
+		$text = Fingerprint::text( $post ) . ' ' . $post->post_excerpt;
+		if ( ! empty( $args['facts'] ) ) {
+			$text .= ' ' . $args['facts'];
+		}
+		return Text::word_count( $text . ' ' . self::product_facts( $post ) );
+	}
+
+	/** Product attributes as plain lines. */
+	public static function product_facts( $post ) {
+		if ( 'product' !== $post->post_type || ! function_exists( 'wc_get_product' ) ) {
+			return '';
+		}
+		$p = wc_get_product( $post->ID );
+		if ( ! $p ) {
+			return '';
+		}
+		$out = array();
+		foreach ( $p->get_attributes() as $a ) {
+			if ( is_object( $a ) && is_callable( array( $a, 'get_name' ) ) && $a->get_visible() ) {
+				$name  = wc_attribute_label( $a->get_name(), $p );
+				$value = wp_strip_all_tags( (string) $p->get_attribute( $a->get_name() ) );
+				if ( '' !== $value ) {
+					$out[] = $name . ': ' . $value;
+				}
+			}
+		}
+		if ( is_callable( array( $p, 'get_weight' ) ) && $p->get_weight() ) {
+			$out[] = 'Weight: ' . $p->get_weight() . ' ' . get_option( 'woocommerce_weight_unit' );
+		}
+		if ( is_callable( array( $p, 'has_dimensions' ) ) && $p->has_dimensions() ) {
+			$out[] = 'Dimensions: ' . wp_strip_all_tags( html_entity_decode( wc_format_dimensions( $p->get_dimensions( false ) ), ENT_QUOTES, 'UTF-8' ) );
+		}
+		return implode( "\n", array_slice( $out, 0, 40 ) );
+	}
+
+	public static function thin_error() {
+		return new \WP_Error( 'seo_suite_ai_thin', __( 'This page has almost no text, so the AI would have to invent it. Add content or facts first.', 'seo-suite' ), array( 'status' => 422 ) );
 	}
 
 	/* Prompts ------------------------------------------------------------- */
@@ -401,6 +487,10 @@ final class Optimizer {
 				$out .= 'Product price: ' . $p->get_price() . ' ' . ( function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : '' ) . "\n";
 				if ( $p->get_sku() ) {
 					$out .= 'SKU: ' . $p->get_sku() . "\n";
+				}
+				$facts = self::product_facts( $post );
+				if ( '' !== $facts ) {
+					$out .= "Product attributes:\n" . $facts . "\n";
 				}
 			}
 		}

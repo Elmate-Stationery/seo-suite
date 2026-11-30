@@ -270,6 +270,9 @@ final class Insights {
 		if ( ! has_blocks( $post ) && '' !== trim( (string) $post->post_content ) ) {
 			return new \WP_Error( 'seo_suite_ai_classic', __( 'FAQ blocks can only be added to block-editor content.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
+		if ( Optimizer::evidence_words( $post ) < max( 60, Optimizer::min_words() ) ) {
+			return Optimizer::thin_error();
+		}
 		if ( false !== strpos( (string) $post->post_content, 'wp:seo-suite/faq-block' ) ) {
 			return new \WP_Error( 'seo_suite_ai_hasfaq', __( 'This page already has an FAQ block.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
@@ -304,7 +307,7 @@ final class Insights {
 			'warn'    => array(),
 			'preview' => trim( $preview ),
 		);
-		$id   = Store::insert( $post->ID, 'pending', 'insight', array( 'items' => array( $item ), 'rationale' => __( 'FAQ generated from the page text. Google shows FAQ rich results only for a limited set of sites, but the section still helps readers and AI answers.', 'seo-suite' ) ) );
+		$id   = Queue::propose( $post->ID, 'insight', array( 'items' => array( $item ), 'rationale' => __( 'FAQ generated from the page text. Google shows FAQ rich results only for a limited set of sites, but the section still helps readers and AI answers.', 'seo-suite' ) ) );
 		Store::update( $id, array( 'provider' => $res['provider'], 'model' => $res['model'], 'tokens_in' => $res['tokens_in'], 'tokens_out' => $res['tokens_out'] ) );
 		return array( 'proposal_id' => $id );
 	}
@@ -374,6 +377,11 @@ final class Insights {
 	}
 
 	/* Title tests ---------------------------------------------------------------- */
+
+	public static function test_running( $post_id ) {
+		$t = json_decode( (string) get_post_meta( $post_id, self::AB_META, true ), true );
+		return is_array( $t ) && 'running' === $t['status'];
+	}
 
 	/** Start a before/after test of a new SEO title. */
 	public static function ab_start( $post_id, $new_title = '' ) {
@@ -507,7 +515,10 @@ final class Insights {
 		$queued = 0;
 		foreach ( array_slice( $items, 0, 50 ) as $it ) {
 			$pid = isset( $it['post_id'] ) ? (int) $it['post_id'] : 0;
-			if ( $pid && current_user_can( 'edit_post', $pid ) && Queue::enqueue(
+			if ( ! $pid || self::test_running( $pid ) || Queue::cooling( $pid ) ) {
+				continue; // A change during a test, or right after the last one, could not be measured.
+			}
+			if ( current_user_can( 'edit_post', $pid ) && Queue::enqueue(
 				$pid,
 				'insight',
 				array(

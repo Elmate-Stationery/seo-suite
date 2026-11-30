@@ -19,7 +19,6 @@ final class Link_Tracker {
 			return array();
 		}
 		preg_match_all( '/<a\s[^>]*href\s*=\s*(["\'])(.*?)\1/is', $html, $m );
-		$home  = wp_parse_url( home_url(), PHP_URL_HOST );
 		$links = array();
 
 		foreach ( $m[2] as $href ) {
@@ -34,8 +33,7 @@ final class Link_Tracker {
 			} elseif ( ! preg_match( '#^https?://#i', $href ) ) {
 				continue;
 			}
-			$host     = wp_parse_url( $href, PHP_URL_HOST );
-			$internal = $host && strtolower( $host ) === strtolower( (string) $home );
+			$internal = self::is_own( $href );
 			$links[]  = array(
 				'url'    => $href,
 				'type'   => $internal ? 'internal' : 'external',
@@ -43,6 +41,15 @@ final class Link_Tracker {
 			);
 		}
 		return $links;
+	}
+
+	/** This website, with or without www. */
+	public static function is_own( $url ) {
+		$strip = static function ( $u ) {
+			return preg_replace( '/^www\./', '', strtolower( (string) wp_parse_url( $u, PHP_URL_HOST ) ) );
+		};
+		$host = $strip( $url );
+		return '' !== $host && $host === $strip( home_url() );
 	}
 
 	public static function process( \WP_Post $post ) {
@@ -96,7 +103,16 @@ final class Link_Tracker {
 		self::refresh_incoming( array_map( 'intval', $targets ) );
 	}
 
-	/** Recompute incoming_link_count for the given post ids. */
+	/** Recompute every incoming link count in one query. */
+	public static function refresh_all() {
+		global $wpdb;
+		$links_t = Database::table( 'links' );
+		$ix_t    = Database::table( 'indexables' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "UPDATE `{$ix_t}` i LEFT JOIN ( SELECT l.target_post_id AS id, COUNT(DISTINCT l.post_id) AS n FROM `{$links_t}` l INNER JOIN {$wpdb->posts} p ON p.ID = l.post_id AND p.post_status = 'publish' WHERE l.type = 'internal' AND l.target_post_id > 0 AND l.post_id <> l.target_post_id GROUP BY l.target_post_id ) c ON c.id = i.object_id SET i.incoming_link_count = COALESCE( c.n, 0 ) WHERE i.object_type = 'post'" );
+	}
+
+	/** Recompute incoming_link_count for the given post ids. Only published pages count: a draft passes no link to anyone. */
 	public static function refresh_incoming( array $post_ids ) {
 		global $wpdb;
 		$links_t = Database::table( 'links' );
@@ -106,7 +122,7 @@ final class Link_Tracker {
 				continue;
 			}
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(DISTINCT post_id) FROM `{$links_t}` WHERE target_post_id = %d AND type = 'internal' AND post_id <> %d", $id, $id ) );
+			$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(DISTINCT l.post_id) FROM `{$links_t}` l INNER JOIN {$wpdb->posts} p ON p.ID = l.post_id AND p.post_status = 'publish' WHERE l.target_post_id = %d AND l.type = 'internal' AND l.post_id <> %d", $id, $id ) );
 			$wpdb->update( $ix_t, array( 'incoming_link_count' => $count ), array( 'object_type' => 'post', 'object_id' => $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		}
 	}

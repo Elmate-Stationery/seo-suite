@@ -51,6 +51,9 @@ namespace {
 			self::$user_can = true;
 			self::$kses = false;
 			$GLOBALS['slept'] = array();
+			$GLOBALS['post_cache'] = $GLOBALS['meta_cache'] = array();
+			$GLOBALS['during'] = null;
+			self::$filters['seo_suite_ai_min_words'][] = static function () { return 0; };
 			$GLOBALS['wpdb'] = new Fake_WPDB();
 			self::settings( array() );
 		}
@@ -116,15 +119,36 @@ namespace {
 			throw new \Exception( 'Unknown query: ' . $sql );
 		}
 		public function get_row( $sql, $mode = null ) {
+			if ( preg_match( "/object_id = (\d+) AND \( \( status IN \(([^)]*)\) AND updated_at >= '([^']+)' \) OR \( status = 'failed' AND updated_at >= '([^']+)' \) OR \( status = 'reverted' AND updated_at >= '([^']+)' \) \)/", $sql, $m ) ) {
+				foreach ( array_reverse( $this->p() ) as $r ) {
+					if ( (int) $r['object_id'] !== (int) $m[1] ) {
+						continue;
+					}
+					$cut = false !== strpos( $m[2], "'" . $r['status'] . "'" ) ? $m[3] : ( 'failed' === $r['status'] ? $m[4] : ( 'reverted' === $r['status'] ? $m[5] : '' ) );
+					if ( '' !== $cut && $r['updated_at'] >= $cut ) {
+						return $r;
+					}
+				}
+				return null;
+			}
 			if ( preg_match( '/FROM `wp_seo_ai_proposals` WHERE id = (\d+)/', $sql, $m ) ) {
 				return isset( $this->p()[ $m[1] ] ) ? $this->p()[ $m[1] ] : null;
 			}
 			throw new \Exception( 'Unknown query: ' . $sql );
 		}
 		public function get_results( $sql, $mode = null ) {
-			if ( preg_match( "/updated_at < '([^']+)'\) ORDER BY id ASC LIMIT (\d+)/", $sql, $m ) ) {
-				$out = array();
-				foreach ( $this->p() as $r ) {
+			if ( preg_match( "/object_id = (\d+) AND status IN \('queued','running','pending'\) ORDER BY id ASC/", $sql, $m ) ) {
+				return array_values( array_filter( $this->p(), static function ( $r ) use ( $m ) { return (int) $r['object_id'] === (int) $m[1] && in_array( $r['status'], array( 'queued', 'running', 'pending' ), true ); } ) );
+			}
+			if ( preg_match( "/updated_at < '([^']+)'\) ORDER BY \(run_mode IN \(([^)]*)\)\) DESC, id ASC LIMIT (\d+)/", $sql, $m ) ) {
+				$out  = array();
+				$rows = $this->p();
+				usort( $rows, static function ( $a, $b ) use ( $m ) {
+					$u = static function ( $r ) use ( $m ) { return false !== strpos( $m[2], "'" . $r['run_mode'] . "'" ) ? 1 : 0; };
+					return array( $u( $b ), $a['id'] ) <=> array( $u( $a ), $b['id'] );
+				} );
+				$m[2] = $m[3];
+				foreach ( $rows as $r ) {
 					if ( self::open( $r, $m[1] ) && count( $out ) < $m[2] ) {
 						$out[] = $r;
 					}
@@ -141,6 +165,14 @@ namespace {
 			throw new \Exception( 'Unknown query: ' . $sql );
 		}
 		public function get_var( $sql ) {
+			if ( preg_match( "/SELECT id FROM .*object_id = (\d+) AND status IN \('queued','running','pending'\) LIMIT 1/", $sql, $m ) ) {
+				foreach ( $this->p() as $r ) {
+					if ( (int) $r['object_id'] === (int) $m[1] && in_array( $r['status'], array( 'queued', 'running', 'pending' ), true ) ) {
+						return $r['id'];
+					}
+				}
+				return null;
+			}
 			if ( false !== strpos( $sql, "kind <> 'test'" ) ) {
 				return count( array_filter( $this->rows['wp_seo_ai_log'], static function ( $r ) { return 'test' !== $r['kind']; } ) );
 			}
@@ -171,6 +203,7 @@ namespace {
 	function delete_transient( $k ) { unset( T::$transients[ $k ] ); return true; }
 	function wp_salt( $s = '' ) { return 'test-salt'; }
 	function wp_json_encode( $v ) { return json_encode( $v ); }
+	function wp_parse_url( $u, $c = -1 ) { return parse_url( (string) $u, $c ); }
 	function wp_strip_all_tags( $s ) { return trim( strip_tags( (string) $s ) ); }
 	function sanitize_text_field( $s ) { return trim( preg_replace( '/\s+/', ' ', strip_tags( (string) $s ) ) ); }
 	function sanitize_textarea_field( $s ) { return trim( strip_tags( (string) $s ) ); }
@@ -184,9 +217,22 @@ namespace {
 	function strip_shortcodes( $s ) { return $s; }
 	function excerpt_remove_blocks( $s ) { return $s; }
 	function get_object_taxonomies() { return array(); }
+	// Like WordPress: reads are cached until something deletes the cache, so stale reads show up in tests.
+	function wp_cache_delete( $id, $group = '' ) {
+		unset( $GLOBALS[ 'posts' === $group ? 'post_cache' : 'meta_cache' ][ $id ] );
+	}
 	function get_post( $p ) {
-		$id = is_object( $p ) ? $p->ID : (int) $p;
-		return is_object( $p ) ? $p : ( isset( T::$posts[ $id ] ) ? (object) T::$posts[ $id ] : null );
+		if ( is_object( $p ) ) {
+			return $p;
+		}
+		$id = (int) $p;
+		if ( ! isset( T::$posts[ $id ] ) ) {
+			return null;
+		}
+		if ( ! isset( $GLOBALS['post_cache'][ $id ] ) ) {
+			$GLOBALS['post_cache'][ $id ] = T::$posts[ $id ];
+		}
+		return (object) $GLOBALS['post_cache'][ $id ];
 	}
 	function get_post_type( $id ) { return T::$posts[ $id ]['post_type']; }
 	function get_the_title( $p ) { return get_post( $p )->post_title; }
@@ -194,21 +240,30 @@ namespace {
 	function wp_attachment_is_image( $id ) { return isset( T::$posts[ $id ] ) && 'attachment' === T::$posts[ $id ]['post_type']; }
 	function get_attached_file( $id ) { return 'img' . $id . '.jpg'; }
 	function wp_get_attachment_image_url( $id ) { return T::$posts[ $id ]['url']; }
-	function get_post_meta( $id, $k, $single = true ) { return isset( T::$meta[ $id ][ $k ] ) ? T::$meta[ $id ][ $k ] : ''; }
-	function update_post_meta( $id, $k, $v ) { T::$meta[ $id ][ $k ] = wp_unslash( $v ); return true; }
-	function delete_post_meta( $id, $k ) { unset( T::$meta[ $id ][ $k ] ); return true; }
+	function get_post_meta( $id, $k, $single = true ) {
+		if ( ! isset( $GLOBALS['meta_cache'][ $id ] ) ) {
+			$GLOBALS['meta_cache'][ $id ] = isset( T::$meta[ $id ] ) ? T::$meta[ $id ] : array();
+		}
+		return isset( $GLOBALS['meta_cache'][ $id ][ $k ] ) ? $GLOBALS['meta_cache'][ $id ][ $k ] : '';
+	}
+	function update_post_meta( $id, $k, $v ) { T::$meta[ $id ][ $k ] = wp_unslash( $v ); unset( $GLOBALS['meta_cache'][ $id ] ); return true; }
+	function delete_post_meta( $id, $k ) { unset( T::$meta[ $id ][ $k ], $GLOBALS['meta_cache'][ $id ] ); return true; }
 	function wp_update_post( $data, $err = false ) {
 		$data = wp_unslash( $data );
 		if ( T::$kses && isset( $data['post_content'] ) ) {
 			$data['post_content'] = wp_kses_post( $data['post_content'] );
 		}
-		T::$posts[ $data['ID'] ] = array_merge( T::$posts[ $data['ID'] ], $data );
+		T::$posts[ $data['ID'] ] = array_merge( (array) get_post( $data['ID'] ), $data ); // Core merges the cached row.
+		unset( $GLOBALS['post_cache'][ $data['ID'] ] );
 		return $data['ID'];
 	}
 	function wp_remote_post( $url, $args ) {
 		T::$requests[] = array( 'url' => $url, 'body' => json_decode( $args['body'], true ), 'timeout' => $args['timeout'] );
 		if ( ! T::$http ) {
 			throw new \Exception( 'Unexpected HTTP request' );
+		}
+		if ( $GLOBALS['during'] ) {
+			call_user_func( $GLOBALS['during'] ); // Someone edits the page while the AI answers.
 		}
 		return array_shift( T::$http );
 	}
