@@ -640,6 +640,30 @@ Disallow: /" );
 	T::same( array( true, false, false, false, false ), array_map( array( 'SEO_SuiteCrawlFetcher', 'public_ip' ), array( '8.8.8.8', '10.0.0.1', '169.254.169.254', '::1', '100.64.0.1' ) ), 'addresses' );
 };
 
+$tests['words are counted in every script'] = static function () {
+	foreach ( array( 'আমাদের দোকানে ভালো মানের কাঠের চেয়ার' => 6, '我们的椅子很好' => 7, "don't - stop" => 2, '<h1>Red</h1><p>Oak</p>' => 2 ) as $text => $n ) {
+		T::same( $n, SEO_SuiteText::word_count( $text ), $text );
+	}
+};
+$tests['page parser reads content, not furniture'] = static function () {
+	if ( ! class_exists( 'DOMDocument' ) ) {
+		return;
+	}
+	$p = SEO_SuiteCrawlPage_Parser::parse( '<html><head><meta name="robots" content="noindex"><link rel="Canonical" href="/a"><script type="application/ld+json">{"@type":"Product","name":"Chair","offers":{"price":"99.00","priceCurrency":"usd","availability":"https://schema.org/InStock"}}</script><script type="application/ld+json">{bad</script></head><body><svg><title>icon</title></svg><nav><a href="https://www.s.test/x">Menu words</a></nav><main><h1>Red oak</h1><p>Two words</p></main><footer>Many footer words</footer></body></html>', 'https://s.test/p' );
+	T::same( array( 4, '', true, 'https://s.test/a', 1, 1 ), array( $p['word_count'], $p['title'], $p['noindex'], $p['canonical'], $p['schema_errors'], $p['internal_links'] ), 'facts' );
+	T::same( array( 'Chair', '99', 'USD', 'in' ), array( $p['product']['name'], $p['product']['price'], $p['product']['currency'], $p['product']['stock'] ), 'product' );
+};
+$tests['robots.txt and private addresses are respected'] = static function () {
+	$r = SEO_SuiteCrawlRobots::parse( "User-agent: *
+Disallow: /p/
+Allow: /p/ok
+Disallow: /*.pdf$
+User-agent: Other
+Disallow: /" );
+	T::same( array( true, false, true, false ), array_map( static function ( $p ) use ( $r ) { return SEO_SuiteCrawlRobots::allowed( $r, $p ); }, array( '/', '/p/x', '/p/ok1', '/a.pdf' ) ), 'rules' );
+	T::same( array( true, false, false, false, false ), array_map( array( 'SEO_SuiteCrawlFetcher', 'public_ip' ), array( '8.8.8.8', '10.0.0.1', '169.254.169.254', '::1', '100.64.0.1' ) ), 'addresses' );
+};
+
 foreach ( $tests as $name => $test ) {
 	T::$name = $name;
 	T::reset();

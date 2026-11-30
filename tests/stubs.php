@@ -204,6 +204,7 @@ namespace {
 	function wp_salt( $s = '' ) { return 'test-salt'; }
 	function wp_json_encode( $v ) { return json_encode( $v ); }
 	function wp_parse_url( $u, $c = -1 ) { return parse_url( (string) $u, $c ); }
+	function wp_parse_url( $u, $c = -1 ) { return parse_url( (string) $u, $c ); }
 	function wp_strip_all_tags( $s ) { return trim( strip_tags( (string) $s ) ); }
 	function sanitize_text_field( $s ) { return trim( preg_replace( '/\s+/', ' ', strip_tags( (string) $s ) ) ); }
 	function sanitize_textarea_field( $s ) { return trim( strip_tags( (string) $s ) ); }
