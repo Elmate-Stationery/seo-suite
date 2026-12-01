@@ -111,6 +111,8 @@ All three roles also have the normal WordPress capabilities to edit content. A u
 
 To give someone a role, use **Users › Edit user › Role**.
 
+**SEO Suite › Help** is open to everyone with one of `seo_manage_options`, `seo_bulk_edit`, `seo_manage_redirects` or `seo_review_content`. The developer reference in it is for administrators only.
+
 ## 1.8 Multisite
 
 - Network-activate the plugin, or activate it per site. Every site has its own tables, settings and API keys.

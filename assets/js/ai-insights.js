@@ -35,13 +35,13 @@
 	}
 
 	/** A card with a "load" button that fills `out`. */
-	function loader( title, desc, label, path, render, needsGsc ) {
+	function loader( title, desc, label, path, render, needsGsc, method ) {
 		var c = card( title, desc );
 		var out = h( 'div' );
 		var msg = msgEl();
 		var go = btn( label, 'seo-button--primary', function () {
 			busy( go, true ); out.textContent = ''; statusEl( msg, __( 'Working… this can take a minute.' ) );
-			api( path ).then( function ( d ) { statusEl( msg, '', 'ok' ); render( out, d, msg ); } )
+			( method ? api( path, method, {} ) : api( path ) ).then( function ( d ) { statusEl( msg, '', 'ok' ); render( out, d, msg ); } )
 				.catch( function ( e ) { statusEl( msg, e.message, 'error' ); } ).then( function () { busy( go, false ); } );
 		} );
 		c.appendChild( h( 'div', { 'class': 'seo-ai-row' }, go, msg ) );
@@ -194,7 +194,7 @@
 				} );
 				return [ i.origin, i.hits, h( 'a', { href: i.target_url, text: i.target_title } ), i.confidence, i.reason, h( 'span', null, b, m ) ];
 			} ) ) );
-		} );
+		}, false, 'POST' );
 
 		/* Agent endpoint */
 		var url = ( window.seoSuiteAdmin && window.seoSuiteAdmin.restUrl ? window.seoSuiteAdmin.restUrl : '' ) + 'mcp';

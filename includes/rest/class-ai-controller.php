@@ -8,7 +8,10 @@
 namespace SEO_Suite\Rest;
 
 use SEO_Suite\AI\Applier;
+use SEO_Suite\AI\Batch;
+use SEO_Suite\AI\Budget;
 use SEO_Suite\AI\Client;
+use SEO_Suite\AI\Gate;
 use SEO_Suite\AI\Optimizer;
 use SEO_Suite\AI\Queue;
 use SEO_Suite\AI\Research;
@@ -17,6 +20,8 @@ use SEO_Suite\AI\Settings;
 use SEO_Suite\AI\Store;
 use SEO_Suite\AI\Term_Agent;
 use SEO_Suite\Capabilities;
+use SEO_Suite\Content\Jobs;
+use SEO_Suite\Evidence\Audit;
 use SEO_Suite\Evidence\Urls;
 
 defined( 'ABSPATH' ) || exit;
@@ -55,9 +60,12 @@ final class AI_Controller {
 		$r( '/ai/settings', 'POST', array( $this, 'save_settings' ), $m );
 		$r( '/ai/test', 'POST', array( $this, 'test' ), $m );
 		$r( '/ai/scan', 'POST', array( $this, 'scan' ), $m );
-		$r( '/ai/estimate', 'GET', array( $this, 'estimate' ), $m );
+		$r( '/ai/estimate', 'GET', array( $this, 'estimate' ), array( $this, 'can_bulk' ) );
 		$r( '/ai/queue/run', 'POST', array( $this, 'run' ), $m );
 		$r( '/ai/queue/resume', 'POST', array( $this, 'resume' ), $m );
+		$r( '/ai/queue/cancel', 'POST', array( $this, 'cancel' ), $m );
+		$r( '/ai/stop', 'POST', array( $this, 'stop' ), $m );
+		$r( '/ai/pause', 'POST', array( $this, 'hold' ), $m );
 		$r( '/ai/proposals', 'GET', array( $this, 'proposals' ), $v );
 		$r( '/ai/proposals/(?P<id>\d+)/apply', 'POST', array( $this, 'apply' ), $v );
 		$r( '/ai/proposals/(?P<id>\d+)/reject', 'POST', array( $this, 'reject' ), $v );
@@ -93,18 +101,29 @@ final class AI_Controller {
 		list( $tin, $tout ) = Store::tokens_today();
 		$counts             = Store::counts();
 		$next               = wp_next_scheduled( Queue::CRON );
+		$open               = Batch::open();
 		return rest_ensure_response(
 			array(
 				'configured' => Settings::is_configured(),
-				'enabled'    => (bool) Settings::get( 'enabled' ),
+				'enabled'    => (bool) Settings::automatic(),
 				'provider'   => (string) Settings::get( 'provider' ),
 				'model'      => Settings::model(),
 				'mode'       => (string) Settings::get( 'mode' ),
 				'counts'     => $counts,
 				'usage'      => Store::usage_today(),
-				'limit'      => (int) Settings::get( 'daily_limit' ),
+				'limit'      => Budget::daily_limit(),
 				'tokens'     => array( 'in' => $tin, 'out' => $tout ),
-				'month'      => \SEO_Suite\AI\Budget::month(),
+				'month'      => Budget::month(),
+				'day'        => Budget::day(),
+				'limits'     => Budget::limits() + array( 'tasks' => Gate::slots() ),
+				'budget'     => Settings::budget_confirmed(),
+				'warn'       => Budget::warnings(),
+				'tests'      => array( 'used' => Store::usage_today( '', 'test' ), 'limit' => Budget::TESTS ),
+				'tasks'      => array_map( array( $this, 'who' ), Gate::tasks() ),
+				'stop'       => $this->who( Gate::stopped() ),
+				'hold'       => $this->who( Gate::held() ),
+				'batch'      => $open ? array( 'pages' => count( $open['rows'] ), 'cancel' => ! empty( $open['cancel'] ) ) : null,
+				'drafts'     => Jobs::counts(),
 				'pause'      => Queue::paused(),
 				'next_run'   => $next ? (int) $next : 0,
 				'scan_done'  => (int) get_option( 'seo_suite_ai_scan_done', 0 ),
@@ -115,10 +134,59 @@ final class AI_Controller {
 		);
 	}
 
+	/** Add the name of the person. */
+	public function who( $note ) {
+		if ( is_array( $note ) ) {
+			$id          = isset( $note['by'] ) ? $note['by'] : ( isset( $note['user'] ) ? $note['user'] : 0 );
+			$u           = $id ? get_userdata( (int) $id ) : null;
+			$note['name'] = $u ? $u->display_name : __( 'Automation', 'seo-suite' );
+		}
+		return $note;
+	}
+
+	/** Stop everything, or allow requests again. */
+	public function stop( \WP_REST_Request $r ) {
+		$b  = (array) $r->get_json_params();
+		$on = ! empty( $b['on'] );
+		Gate::stop( $on, isset( $b['reason'] ) && is_string( $b['reason'] ) ? $b['reason'] : '' );
+		Audit::log( $on ? 'ai_stop' : 'ai_start', isset( $b['reason'] ) && is_string( $b['reason'] ) ? sanitize_text_field( $b['reason'] ) : '' );
+		return rest_ensure_response( array( 'stop' => $this->who( Gate::stopped() ) ) );
+	}
+
+	/** Pause the queue, drafts and everything that runs by itself. */
+	public function hold( \WP_REST_Request $r ) {
+		$b  = (array) $r->get_json_params();
+		$on = ! empty( $b['on'] );
+		Gate::hold( $on, isset( $b['reason'] ) && is_string( $b['reason'] ) ? $b['reason'] : '' );
+		Audit::log( $on ? 'ai_pause' : 'ai_resume' );
+		return rest_ensure_response( array( 'hold' => $this->who( Gate::held() ) ) );
+	}
+
+	/** Take back what still waits. Work that was already sent cannot be taken back. */
+	public function cancel( \WP_REST_Request $r ) {
+		$b    = (array) $r->get_json_params();
+		$what = isset( $b['what'] ) && is_string( $b['what'] ) ? $b['what'] : '';
+		if ( 'suggestions' === $what ) {
+			$n = Store::cancel_queued( __( 'Cancelled.', 'seo-suite' ) );
+		} elseif ( 'drafts' === $what ) {
+			$n = Jobs::cancel_queued();
+		} elseif ( 'batch' === $what ) {
+			$n = Batch::cancel();
+			if ( is_wp_error( $n ) ) {
+				return $n;
+			}
+			$n = 1;
+		} else {
+			return new \WP_Error( 'seo_suite_ai_missing', __( 'Choose what to cancel.', 'seo-suite' ), array( 'status' => 400 ) );
+		}
+		Audit::log( 'ai_cancel', array( 'what' => $what, 'n' => $n ) );
+		return rest_ensure_response( array( 'cancelled' => $n ) );
+	}
+
 	public function get_settings() {
 		return rest_ensure_response(
 			array(
-				'settings' => Settings::all(),
+				'settings' => Settings::form(),
 				'keys'     => $this->key_status(),
 			)
 		);
@@ -126,6 +194,9 @@ final class AI_Controller {
 
 	public function save_settings( \WP_REST_Request $r ) {
 		$body = (array) $r->get_json_params();
+		if ( Settings::lacks_budget( $body ) ) {
+			return new \WP_Error( 'seo_suite_ai_nobudget', __( 'Enter a budget per day or per month first. Without one, nothing may run by itself.', 'seo-suite' ), array( 'status' => 400 ) );
+		}
 		if ( isset( $body['keys'] ) && is_array( $body['keys'] ) ) {
 			foreach ( Secrets::SLOTS as $p ) {
 				if ( isset( $body['keys'][ $p ] ) && is_string( $body['keys'][ $p ] ) ) {
@@ -177,9 +248,20 @@ final class AI_Controller {
 
 	/* Scan, run ------------------------------------------------------------- */
 
-	/** What a full scan would probably cost, from what past pages really used. */
-	public function estimate() {
-		return rest_ensure_response( array_merge( \SEO_Suite\AI\Budget::estimate( Queue::scan_size() ), array( 'month' => \SEO_Suite\AI\Budget::month() ) ) );
+	/** What a full scan, the queue, the waiting drafts or a number of pages would probably cost, from what past requests really used. */
+	public function estimate( \WP_REST_Request $r ) {
+		$what = (string) $r['what'];
+		$n    = (int) $r['pages'];
+		if ( 'queue' === $what ) {
+			$c = Store::counts();
+			$n = isset( $c['queued'] ) ? $c['queued'] : 0;
+		} elseif ( 'drafts' === $what ) {
+			$c = Jobs::counts();
+			$n = isset( $c['queued'] ) ? (int) $c['queued'] : 0;
+		} elseif ( 'pages' !== $what ) {
+			$n = Queue::scan_size();
+		}
+		return rest_ensure_response( array_merge( Budget::estimate( max( 0, min( 100000, $n ) ), 'drafts' === $what ? 'content' : 'generate' ), array( 'month' => Budget::month(), 'limits' => Budget::limits() ) ) );
 	}
 
 	public function scan( \WP_REST_Request $r ) {
@@ -198,7 +280,9 @@ final class AI_Controller {
 	}
 
 	public function resume() {
+		Gate::hold( false );
 		Queue::resume();
+		Audit::log( 'ai_resume' );
 		return rest_ensure_response( array( 'resumed' => true ) );
 	}
 
@@ -251,7 +335,7 @@ final class AI_Controller {
 			'pending' => array( 'pending' ),
 			'applied' => array( 'applied', 'reverted' ),
 			'queued'  => array( 'queued', 'running' ),
-			'failed'  => array( 'failed', 'skipped', 'rejected', 'outdated', 'replaced' ),
+			'failed'  => array( 'failed', 'skipped', 'rejected', 'outdated', 'replaced', 'cancelled' ),
 			'all'     => array(),
 		);
 		$statuses = isset( $statuses[ $filter ] ) ? $statuses[ $filter ] : $statuses['pending'];
@@ -300,7 +384,7 @@ final class AI_Controller {
 
 	public function requeue( \WP_REST_Request $r ) {
 		$row = Store::get( (int) $r['id'] );
-		if ( ! $row || ! in_array( $row['status'], array( 'failed', 'skipped', 'rejected', 'outdated', 'replaced' ), true ) ) {
+		if ( ! $row || ! in_array( $row['status'], array( 'failed', 'skipped', 'rejected', 'outdated', 'replaced', 'cancelled' ), true ) ) {
 			return new \WP_Error( 'seo_suite_ai_missing', __( 'Proposal not found.', 'seo-suite' ), array( 'status' => 404 ) );
 		}
 		$term = 'term' === $row['object_type'];

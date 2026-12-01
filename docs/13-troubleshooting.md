@@ -38,6 +38,7 @@
 |---|---|
 | Nothing happens by itself | WP-Cron is off or the site has no visitors: use a server cron job ([7.8](07-ai-agent-setup.md#78-the-background-worker)) |
 | Queue paused | Read the notice, fix the cause, **Resume now** |
+| The agent is on but does nothing | No budget was saved yet: Settings › Automation, enter it, **Save changes** |
 | A row stays "processing" | Released after 30 minutes |
 | No reports or e-mails | No address entered, or WordPress cannot send mail |
 
@@ -49,8 +50,17 @@
 | "The daily AI request limit (…) has been reached…" | Wait until tomorrow or raise it |
 | "The rest of today's AI requests is kept for manual work." | Background stopped at 80%; normal |
 | "Today's share for background work has been used." | That kind of work has used its part |
-| "A monthly budget is set, but the price of the selected model is not known…" | Enter the price under *Model prices* |
-| "The monthly AI budget ($…) has been used up." | Wait for next month or raise it |
+| "The price of the model … is not known, so the budget could not be kept…" | Enter the price under *Model prices* |
+| "The price of a web search is not known…" | Enter the fee, or switch web search off |
+| "The daily / monthly AI budget ($…) has no room for this request…" | The highest possible cost does not fit. Wait or raise it |
+| "The rest of the AI budget is kept for manual work." | Background stopped at 80%; normal |
+| "This task could cost $…, more than its limit…" | Raise *Limit per task* or use a cheaper model |
+| "All AI requests are stopped…" | Somebody pressed Stop: Dashboard › **Allow AI requests again** |
+| "Background AI work is paused by an administrator." | Dashboard; only the button lifts it |
+| "Another AI task is running…" | One task at a time. If a process crashed, the place is free again after a few minutes |
+| "That was very quick…" | A few seconds between two requests of one person |
+| "The answer got lost, but the service may have charged for it…" | Nothing is repeated by itself. Queue the page again if you want |
+| "At most 10 connection tests a day…" | Tests are paid requests |
 | "The AI answer could not be read. Try again." | Cut off or invalid, also after one repair |
 | "The selected AI provider has no web search. Choose Claude, OpenAI or Gemini." | Change provider for this feature |
 | "Search Console is not set up (service account JSON missing or OpenSSL unavailable)." | [9.1](09-search-console-and-results.md#91-connecting-google-search-console) |
@@ -63,7 +73,7 @@
 
 ## 13.6 Known limits
 
-Documented so that you can judge them. They are open in 1.0.3.
+Documented so that you can judge them. They are open in 1.2.0.
 
 **Security and privacy, lower risk**
 
@@ -101,4 +111,4 @@ Documented so that you can judge them. They are open in 1.0.3.
 
 ## 13.8 Asking for help
 
-Note: plugin, WordPress and PHP version; the exact message; the address; what you did; whether it also happens with other plugins off. **Never send API keys or the service account file.**
+Copy the system information from **SEO Suite › Support**. Note: plugin, WordPress and PHP version; the exact message; the address; what you did; whether it also happens with other plugins off. **Never send API keys or the service account file.**

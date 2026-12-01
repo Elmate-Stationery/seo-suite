@@ -68,11 +68,15 @@ final class Report {
 				continue;
 			}
 			$id = self::make( $kind, $s, $e );
-			if ( $id && Settings::get( 'report_ai' ) && 'monthly' === $kind ) {
+			if ( $id && Settings::automatic( 'report_ai' ) && 'monthly' === $kind && ! \SEO_Suite\AI\Queue::paused() ) {
 				$mode         = Budget::$mode;
 				Budget::$mode = 'report';
-				self::write( $id );
+				$res          = self::write( $id );
 				Budget::$mode = $mode;
+				$problem      = is_wp_error( $res ) ? \SEO_Suite\AI\Queue::service_problem( $res ) : null;
+				if ( $problem ) {
+					\SEO_Suite\AI\Queue::pause( $problem, $res );
+				}
 			}
 			self::mail( $id );
 		}

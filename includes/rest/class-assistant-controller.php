@@ -115,7 +115,7 @@ final class Assistant_Controller {
 	}
 
 	public function visibility() {
-		return array( 'access' => Visibility::access(), 'questions' => Visibility::all(), 'web' => Settings::supports( 'web' ), 'weekly' => (bool) Settings::get( 'visibility_weekly' ) );
+		return array( 'access' => Visibility::access(), 'questions' => Visibility::all(), 'web' => Settings::supports( 'web' ), 'weekly' => (bool) Settings::automatic( 'visibility_weekly' ) );
 	}
 
 	public function question( \WP_REST_Request $r ) {

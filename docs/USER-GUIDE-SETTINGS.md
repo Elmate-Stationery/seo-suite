@@ -6,6 +6,7 @@ For people who use SEO Suite. No technical knowledge needed. Every setting with 
 
 - Open **SEO Suite** in the left WordPress menu.
 - In Settings, a change counts only after **Save changes**.
+- **Help for this screen**, at the top of every screen, opens the matching page of the help.
 - If you are unsure, leave the default. The defaults suit most sites.
 - After a change, look at your site in a private window. If you have a cache plugin, clear the cache.
 
@@ -20,7 +21,8 @@ For people who use SEO Suite. No technical knowledge needed. Every setting with 
 | Bulk editor | Many titles and descriptions in one table |
 | Redirects | Sending old addresses to new ones, 404 log |
 | AI Agent | Suggestions by AI |
-| Support | Help and system information |
+| Support | System information for a report |
+| Help | These pages, with a search |
 
 ## The 15-minute setup
 

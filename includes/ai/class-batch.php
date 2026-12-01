@@ -19,7 +19,7 @@ final class Batch {
 	const MODES  = array( 'scan', 'bulk' );
 
 	public static function on() {
-		return Settings::get( 'batch_api' ) && Settings::get( 'enabled' ) && 'anthropic' === Settings::get( 'provider' ) && Secrets::has( 'anthropic' );
+		return Settings::get( 'batch_api' ) && Settings::automatic() && 'anthropic' === Settings::get( 'provider' ) && Secrets::has( 'anthropic' );
 	}
 
 	/** @return array|null id, created, polled, rows (row id => context). */
@@ -45,22 +45,26 @@ final class Batch {
 
 	/** How many pages may be sent now. */
 	public static function room() {
-		$n     = self::MAX;
-		$limit = (int) Settings::get( 'daily_limit' );
-		if ( $limit > 0 ) {
-			$n = min( $n, (int) floor( $limit * 0.8 ) - Store::usage_today(), (int) floor( $limit * Budget::SHARE['scan'] ) - Store::usage_today( 'scan' ) );
-		}
-		if ( (float) Settings::get( 'monthly_budget', 0 ) > 0 ) {
-			$n = min( $n, 10 ); // The cost is only known afterwards.
-		}
-		return max( 0, $n );
+		$limit = Budget::daily_limit();
+		return max( 0, min( self::MAX, (int) floor( $limit * Budget::WARN ) - Store::usage_today(), (int) floor( $limit * Budget::SHARE['scan'] ) - Store::usage_today( 'scan' ) ) );
 	}
 
 	/** @return int Pages sent. */
 	public static function submit() {
-		if ( ! self::on() || self::open() || Budget::refuse( 'generate' ) ) {
+		if ( ! self::on() || self::open() || Queue::paused() || Budget::refuse( 'generate' ) ) {
 			return 0;
 		}
+		if ( is_wp_error( Gate::acquire( 'batch' ) ) ) {
+			return 0;
+		}
+		try {
+			return self::send();
+		} finally {
+			Gate::release();
+		}
+	}
+
+	private static function send() {
 		$room = self::room();
 		if ( $room < 1 ) {
 			return 0;
@@ -83,21 +87,37 @@ final class Batch {
 			}
 			$model                         = Client::tier_model( $p['opts'] );
 			$one                           = '' !== $model ? Client::provider( 'anthropic', $model ) : $provider;
-			$requests[]                    = array( 'custom_id' => 'row-' . $row['id'], 'params' => $one->payload( $p['system'], $p['user'], $p['opts'] ) );
-			$rows[ (string) $row['id'] ] = array( 'ctx' => $ctx, 'p' => self::slim( $p ) );
+			$params                        = $one->payload( $p['system'], $p['user'], $p['opts'] );
+			$bill                          = Budget::reserve( $one, $params, $p['opts'], self::FACTOR, array( 'kind' => 'generate', 'object' => $row['object_id'], 'task' => 'row-' . $row['id'] ) );
+			if ( is_wp_error( $bill ) ) {
+				Queue::finish( $row, $ctx, $bill );
+				if ( Gate::waits( $bill ) ) {
+					break; // No room for more pages now.
+				}
+				continue;
+			}
+			$requests[]                  = array( 'custom_id' => 'row-' . $row['id'], 'params' => $params );
+			$rows[ (string) $row['id'] ] = array( 'ctx' => $ctx, 'p' => self::slim( $p ), 'bill' => $bill );
 		}
 		if ( ! $requests ) {
 			return 0;
 		}
-		$body = $provider->post_json( self::URL, $provider->headers(), array( 'requests' => $requests ), array( 'retries' => 0 ) );
+		$body = $provider->post_json( self::URL, $provider->headers(), array( 'requests' => $requests ), array( 'retries' => 0, 'booked' => true ) );
 		$id   = ! is_wp_error( $body ) && isset( $body['id'] ) && preg_match( '/^[A-Za-z0-9_-]{4,80}$/', (string) $body['id'] ) ? $body['id'] : '';
 		if ( '' === $id ) {
-			foreach ( array_keys( $rows ) as $rid ) {
-				Store::update( $rid, array( 'status' => 'queued' ) );
+			$unsure = ! is_wp_error( $body ) || Gate::unsure( $body ); // Accepted perhaps, but under a number we don't know.
+			foreach ( $rows as $rid => $saved ) {
+				if ( $unsure ) {
+					Queue::lose( $rid );
+				} else {
+					Budget::settle( $saved['bill'], 'free', array( 'error' => $body->get_error_message() ) );
+					Store::update( $rid, array( 'status' => 'queued' ) );
+				}
 			}
-			if ( is_wp_error( $body ) ) {
-				$problem = Queue::service_problem( $body );
-				Queue::pause( $problem ? $problem : array( 'reason' => 'outage', 'manual' => false ), $body );
+			$error = is_wp_error( $body ) ? $body : new \WP_Error( 'seo_suite_ai_http', __( 'The AI service did not answer.', 'seo-suite' ) );
+			if ( ! Gate::waits( $error ) ) {
+				$problem = Queue::service_problem( $error );
+				Queue::pause( $problem ? $problem : array( 'reason' => 'outage', 'manual' => false ), $error );
 			}
 			return 0;
 		}
@@ -111,6 +131,21 @@ final class Batch {
 			unset( $p['before']['post:post_content'] );
 		}
 		return array_intersect_key( $p, array_flip( array( 'want', 'images', 'vision', 'before', 'args', 'queries' ) ) );
+	}
+
+	/** Ask the service to stop. Pages it has finished by then are still delivered and charged. @return true|\WP_Error */
+	public static function cancel() {
+		$b = self::open();
+		if ( ! $b ) {
+			return new \WP_Error( 'seo_suite_ai_missing', __( 'No batch is open.', 'seo-suite' ), array( 'status' => 404 ) );
+		}
+		$provider = Client::provider( 'anthropic' );
+		$res      = is_wp_error( $provider ) ? $provider : $provider->post_free( self::URL . '/' . rawurlencode( $b['id'] ) . '/cancel', $provider->headers() );
+		if ( ! is_wp_error( $res ) ) {
+			$b['cancel'] = time();
+			update_option( self::OPTION, $b, false );
+		}
+		return $res;
 	}
 
 	/** @return string none|waiting|done */
@@ -146,9 +181,10 @@ final class Batch {
 		Budget::$mode = 'scan';
 		foreach ( self::parse( $text ) as $id => $result ) {
 			if ( isset( $b['rows'][ $id ] ) ) {
-				self::take( $id, $b['rows'][ $id ], $result, $provider );
+				$saved = $b['rows'][ $id ];
 				unset( $b['rows'][ $id ] );
 				update_option( self::OPTION, $b, false ); // A crash must not pay or apply twice.
+				self::take( $id, $saved, $result, $provider, ! empty( $b['cancel'] ) );
 			}
 		}
 		Budget::$mode = $mode;
@@ -168,18 +204,29 @@ final class Batch {
 		return $out;
 	}
 
-	private static function take( $id, array $saved, array $result, Provider_Anthropic $provider ) {
-		$row = Store::get( $id );
-		$ok  = isset( $result['type'], $result['message'] ) && 'succeeded' === $result['type'] && is_array( $result['message'] );
-		if ( ! $ok ) {
-			self::again( $row );
+	private static function take( $id, array $saved, array $result, Provider_Anthropic $provider, $cancelled = false ) {
+		$row  = Store::get( $id );
+		$bill = isset( $saved['bill'] ) ? (int) $saved['bill'] : 0;
+		$ok   = isset( $result['type'], $result['message'] ) && 'succeeded' === $result['type'] && is_array( $result['message'] );
+		if ( ! $ok ) { // Errored, expired and cancelled requests are not charged.
+			Budget::settle( $bill, 'free', array( 'error' => isset( $result['type'] ) ? sanitize_key( $result['type'] ) : '' ) );
+			if ( $cancelled && $row && 'running' === $row['status'] ) {
+				Store::update( $id, array( 'status' => 'cancelled', 'note' => __( 'Cancelled.', 'seo-suite' ) ) );
+			} else {
+				self::again( $row );
+			}
 			return;
 		}
 		$model = isset( $result['message']['model'] ) ? (string) $result['message']['model'] : $provider->model();
 		$res   = $provider->parse( $result['message'] );
 		$info  = is_wp_error( $res ) ? (array) $res->get_error_data() : $res;
 		$data  = is_wp_error( $res ) ? null : Client::parse_json( $res['text'] );
-		Store::log( 'generate', $row ? $row['object_id'] : 0, 'anthropic', $model, isset( $info['tokens_in'] ) ? $info['tokens_in'] : 0, isset( $info['tokens_out'] ) ? $info['tokens_out'] : 0, null !== $data, is_wp_error( $res ) ? $res->get_error_message() : ( null === $data ? 'Invalid JSON in the AI answer.' : '' ), self::FACTOR );
+		$in    = isset( $info['tokens_in'] ) ? (int) $info['tokens_in'] : 0;
+		$out   = isset( $info['tokens_out'] ) ? (int) $info['tokens_out'] : 0;
+		if ( ! $bill ) { // Sent before 1.2.
+			$bill = Store::open_log( array( 'kind' => 'generate', 'object' => $row ? $row['object_id'] : 0, 'task' => 'row-' . $id ), 'anthropic', $model, null );
+		}
+		Budget::settle( $bill, $in + $out > 0 ? 'done' : 'unsure', array( 'tokens_in' => $in, 'tokens_out' => $out, 'ok' => null !== $data, 'error' => is_wp_error( $res ) ? $res->get_error_message() : ( null === $data ? 'Invalid JSON in the AI answer.' : '' ), 'model' => $model, 'provider' => 'anthropic', 'factor' => self::FACTOR ) );
 		if ( ! $row || 'running' !== $row['status'] ) {
 			return; // Cancelled meanwhile.
 		}
@@ -211,9 +258,15 @@ final class Batch {
 		}
 	}
 
+	/** Pages without a result: nobody knows whether they were charged, so they are not sent again by themselves. */
 	private static function release( array $b ) {
 		foreach ( array_keys( $b['rows'] ) as $id ) {
-			self::again( Store::get( $id ) );
+			$row = Store::get( $id );
+			if ( $row && 'running' === $row['status'] ) {
+				Queue::lose( $id );
+			} else {
+				Store::give_up( 'row-' . $id );
+			}
 		}
 		delete_option( self::OPTION );
 		return 'done';

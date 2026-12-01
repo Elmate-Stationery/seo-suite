@@ -94,7 +94,7 @@ $badges = array( 'review' => array( $pending, __( 'waiting for review', 'seo-sui
 	</div>
 <?php else : ?>
 	<?php
-	$values = Settings::all();
+	$values = Settings::form();
 	$groups = Settings::groups();
 	$fields = Settings::fields();
 	?>
@@ -116,6 +116,16 @@ $badges = array( 'review' => array( $pending, __( 'waiting for review', 'seo-sui
 				<?php endif; ?>
 
 				<?php
+				if ( 'automation' === $gid && ! Settings::budget_confirmed() ) {
+					$preset = Settings::all();
+					if ( (float) $preset['daily_budget'] > 0 || (float) $preset['monthly_budget'] > 0 ) {
+						/* translators: 1: USD per day, 2: USD per month */
+						$say = sprintf( __( 'No budget entered yet, so nothing runs by itself. For work you start yourself, $%1$s per day and $%2$s per month apply.', 'seo-suite' ), number_format( (float) $preset['daily_budget'], 2 ), number_format( (float) $preset['monthly_budget'], 2 ) );
+					} else {
+						$say = __( 'No budget entered yet, so nothing runs by itself.', 'seo-suite' );
+					}
+					echo '<div class="seo-ai-note seo-ai-note--info">' . esc_html( $say ) . '</div>';
+				}
 				foreach ( $fields as $field ) {
 					if ( $field['group'] === $gid ) {
 						Form::field( $field, isset( $values[ $field['key'] ] ) ? $values[ $field['key'] ] : '' );

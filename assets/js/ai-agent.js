@@ -80,6 +80,23 @@
 		try { cfg = JSON.parse( rootEl.getAttribute( 'data-config' ) || '{}' ); } catch ( e ) { cfg = {}; }
 	}
 
+	function usd( n, digits ) {
+		return n === null || n === undefined ? __( 'not known' ) : '$' + Number( n ).toFixed( digits || 2 );
+	}
+
+	/** What an estimate says, in one or two sentences. */
+	function costText( e ) {
+		var t = e.low !== null ? fmt( 'Expected cost: %s to %s, based on %d earlier requests.', usd( e.low, 3 ), usd( e.high, 3 ), e.based_on ) : __( 'Expected cost: not known yet (fewer than 3 earlier requests, or no price for this model).' );
+		return t + ( e.max !== null && e.max !== undefined ? ' ' + fmt( 'Your limits allow at most %s.', usd( e.max ) ) : '' );
+	}
+
+	/** Show the expected cost of a piece of work and ask. Resolves to true or false. */
+	function askCost( what, question, n ) {
+		return api( 'ai/estimate?what=' + what + ( n ? '&pages=' + n : '' ) ).then( function ( e ) {
+			return window.confirm( fmt( e.pages === 1 ? '%d task is waiting.' : '%d tasks are waiting.', e.pages ) + ' ' + costText( e ) + ' ' + question );
+		} );
+	}
+
 	/* Dashboard ------------------------------------------------------------ */
 
 	function dashboard() {
@@ -102,12 +119,20 @@
 				return;
 			}
 			var waiting = n( 'queued' ) + n( 'running' );
+			if ( s.stop ) {
+				body.appendChild( note( __( 'All AI requests are stopped.' ) + ' ' + fmt( 'Pressed by %s on %s.', s.stop.name, new Date( s.stop.at * 1000 ).toLocaleString() ) + ( s.stop.why ? ' ' + s.stop.why : '' ), 'error' ) );
+			}
+			( s.warn || [] ).forEach( function ( w ) {
+				var NAME = { requests: __( 'AI requests today' ), day: __( 'Budget per day' ), month: __( 'Budget per month' ) };
+				var show = function ( v ) { return w.what === 'requests' ? v : usd( v ); };
+				body.appendChild( note( NAME[ w.what ] + ': ' + fmt( '%s of %s used or reserved.', show( w.used ), show( w.limit ) ) + ' ' + ( w.full ? __( 'Nothing more is sent.' ) : __( 'Background work has stopped; the rest is kept for you.' ) ), w.full ? 'error' : '' ) );
+			} );
 			if ( s.enabled && s.cron_off ) {
 				body.appendChild( note( __( 'WP-Cron is disabled on this site (DISABLE_WP_CRON). Background runs need a real server cron job calling wp-cron.php. You can still use "Process queue now".' ) ) );
 			}
 			if ( s.pause ) {
 				var pauseBox = h( 'div' );
-				pauseBox.appendChild( note( __( 'The queue is paused.' ) + ' ' + s.pause.message + ' ' + ( s.pause.manual ? __( 'Fix this in the settings, then resume.' ) : fmt( 'It will try again after %s.', new Date( s.pause.until * 1000 ).toLocaleString() ) ), 'error' ) );
+				pauseBox.appendChild( note( __( 'The queue is paused.' ) + ' ' + s.pause.message + ' ' + ( s.pause.reason === 'held' ? fmt( 'Paused by %s. Suggestions, drafts and everything that runs by itself wait until someone resumes.', s.hold ? s.hold.name : '' ) : s.pause.manual ? __( 'Fix this in the settings, then resume.' ) : fmt( 'It will try again after %s.', new Date( s.pause.until * 1000 ).toLocaleString() ) ), 'error' ) );
 				var resumeBtn = btn( __( 'Resume now' ), 'seo-button--secondary', function () {
 					busy( resumeBtn, true );
 					api( 'ai/queue/resume', 'POST', {} ).then( dashboard ).catch( function ( e ) {
@@ -130,8 +155,7 @@
 				busy( scanBtn, true );
 				var total = 0, queued = 0;
 				api( 'ai/estimate' ).then( function ( e ) {
-					var cost = e.low !== null ? fmt( 'Expected cost: %s to %s USD, based on %d earlier requests.', e.low, e.high, e.based_on ) : __( 'Expected cost: not known yet (fewer than 3 earlier requests, or no price for this model).' );
-					if ( ! window.confirm( fmt( 'Up to %d pages will be checked.', e.pages ) + ' ' + cost + ' ' + __( 'Checking is free; AI cost starts when the queue is processed. Continue?' ) ) ) { busy( scanBtn, false ); return; }
+					if ( ! window.confirm( fmt( 'Up to %d pages will be checked.', e.pages ) + ' ' + costText( e ) + ' ' + __( 'Checking is free; AI cost starts when the queue is processed. Continue?' ) ) ) { busy( scanBtn, false ); return; }
 					startScan();
 				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); busy( scanBtn, false ); } );
 				function startScan() {
@@ -149,7 +173,13 @@
 			} );
 
 			var runBtn = btn( __( 'Process queue now' ), 'seo-button--secondary', function () {
-				busy( runBtn, true ); stop.stop = false; stopBtn.hidden = false; barWrap.hidden = false;
+				busy( runBtn, true );
+				askCost( 'queue', __( 'Process them now?' ) ).then( function ( go ) {
+					if ( go ) { runNow(); } else { busy( runBtn, false ); }
+				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); busy( runBtn, false ); } );
+			} );
+			function runNow() {
+				stop.stop = false; stopBtn.hidden = false; barWrap.hidden = false;
 				var done = 0, failed = 0, first = null;
 				var step = function () {
 					if ( stop.stop ) { return Promise.resolve( { stopped: true } ); }
@@ -158,7 +188,7 @@
 						if ( first === null ) { first = r.remaining + r.done + r.failed; }
 						bar.style.width = Math.min( 100, first ? ( ( done + failed ) / first ) * 100 : 100 ) + '%';
 						msg.textContent = fmt( 'Processed %d (failed %d). %d left…', done + failed, failed, r.remaining );
-						if ( r.limit ) { return { limit: true, error: r.error }; }
+						if ( r.limit || r.busy ) { return { limit: true, error: r.error }; }
 						if ( r.paused ) { return { limit: true, error: __( 'The queue is paused.' ) + ' ' + r.error }; }
 						if ( r.remaining > 0 && r.done + r.failed > 0 ) { return step(); }
 						return r;
@@ -170,8 +200,8 @@
 				} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } ).then( function () {
 					busy( runBtn, false ); stopBtn.hidden = true;
 				} );
-			} );
-			var stopBtn = btn( __( 'Stop' ), 'seo-button--secondary', function () { stop.stop = true; } );
+			}
+			var stopBtn = btn( __( 'Stop after this page' ), 'seo-button--secondary', function () { stop.stop = true; } );
 			stopBtn.hidden = true;
 
 			var safeBtn = btn( __( 'Apply all pending SEO fields' ), 'seo-button--secondary', function () {
@@ -204,18 +234,60 @@
 				h( 'div', { 'class': 'seo-ai-row' }, [ scanBtn, runBtn, safeBtn ].filter( function ( x ) { return x !== main && ( x !== safeBtn || n( 'pending' ) ); } ), stopBtn, msg ),
 				h( 'p', { 'class': 'seo-card__desc', text: __( 'Tip: in Posts, Pages or Products you can tick items and choose "Optimize SEO with AI" from Bulk actions.' ) } ) ) );
 
+			rootEl.appendChild( controls( s, waiting ) );
+
 			var use = card( __( 'Use and connection' ) );
+			function spent( sum ) {
+				return usd( sum.cost ) + ( sum.limit ? ' ' + fmt( 'of %s', usd( sum.limit ) ) : '' ) + ( sum.unknown ? ' + ?' : '' ) + ( sum.open > 0 ? ', ' + fmt( '%s of it reserved', usd( sum.open, 3 ) ) : '' ) + ( sum.unsure > 0 ? ', ' + fmt( '%s of it uncertain', usd( sum.unsure, 3 ) ) : '' );
+			}
 			use.appendChild( facts( [
 				[ __( 'AI provider' ), s.provider + ', ' + s.model ],
-				[ __( 'AI requests today' ), s.limit ? fmt( '%d of %d', s.usage, s.limit ) : s.usage ],
+				[ __( 'AI requests today' ), fmt( '%d of %d', s.usage, s.limit ) ],
+				[ __( 'Connection tests today' ), fmt( '%d of %d', s.tests.used, s.tests.limit ) ],
 				[ __( 'Tokens today' ), ( s.tokens.in + s.tokens.out ).toLocaleString() ],
-				s.month ? [ s.month.unknown ? fmt( 'AI cost this month (%d requests without a known price)', s.month.unknown ) : __( 'AI cost this month' ), '$' + Number( s.month.cost || 0 ).toFixed( 2 ) + ( s.month.limit ? ' ' + fmt( 'of $%s', s.month.limit ) : '' ) + ( s.month.unknown ? ' + ?' : '' ) ] : null,
+				[ __( 'Cost today' ), spent( s.day ) ],
+				[ s.month.unknown ? fmt( 'Cost this month (%d requests without a known price)', s.month.unknown ) : __( 'Cost this month' ), spent( s.month ) ],
+				[ __( 'Limit per task' ), s.limits.task ? usd( s.limits.task ) : __( 'None' ) ],
+				[ __( 'AI tasks at the same time' ), s.limits.tasks ],
+				s.budget ? null : [ __( 'Budget' ), __( 'Not entered yet. Automation stays off until you enter one in the settings.' ) ],
 				[ __( 'Background automation' ), auto ],
 				s.enabled ? [ __( 'Next run' ), next ] : null,
 				[ __( 'What happens with the results' ), MODE[ s.mode ] || s.mode ]
 			], 'seo-ai-facts--list' ) );
 			rootEl.appendChild( use );
 		} ).catch( function ( e ) { body.textContent = ''; body.appendChild( note( e.message, 'error' ) ); } );
+	}
+
+	/** What runs now, and the buttons that stop it. */
+	function controls( s, waiting ) {
+		var TASK = { page: __( 'A page' ), draft: __( 'A draft' ), batch: __( 'Sending a batch' ), test: __( 'Connection test' ) };
+		var c = card( __( 'Running now' ) );
+		var msg = h( 'span', { 'class': 'seo-form__status', role: 'status', 'aria-live': 'polite' } );
+		function act( label, path, body, ask, cls ) {
+			var b = btn( label, cls || 'seo-button--secondary', function () {
+				if ( ask && ! window.confirm( ask ) ) { return; }
+				busy( b, true );
+				api( path, 'POST', body ).then( dashboard ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); busy( b, false ); } );
+			} );
+			return b;
+		}
+		var drafts = s.drafts || {};
+		var open = ( drafts.queued || 0 ) + ( drafts.running || 0 );
+		c.appendChild( s.tasks.length ? list( s.tasks.map( function ( t ) {
+			return ( TASK[ t.label ] || __( 'A question to the AI' ) ) + ' (' + t.name + ', ' + fmt( 'last sign of life %s', new Date( t.alive * 1000 ).toLocaleTimeString() ) + ')';
+		} ) ) : h( 'p', { 'class': 'seo-card__desc', text: __( 'No AI task is running.' ) } ) );
+		if ( s.batch ) {
+			c.appendChild( h( 'p', { 'class': 'seo-card__desc', text: s.batch.cancel ? fmt( 'A batch with %d pages is being cancelled. Pages that are already finished are still delivered and charged.', s.batch.pages ) : fmt( 'A batch with %d pages is at the service.', s.batch.pages ) } ) );
+		}
+		var row = h( 'div', { 'class': 'seo-ai-row' } );
+		row.appendChild( s.stop ? act( __( 'Allow AI requests again' ), 'ai/stop', { on: false }, '', 'seo-button--primary' ) : act( __( 'Stop all AI requests' ), 'ai/stop', { on: true }, __( 'Stop every AI request on this site, also those of other people? A request that was already sent cannot be taken back and is still charged.' ) ) );
+		if ( ! s.hold ) { row.appendChild( act( __( 'Pause background work' ), 'ai/pause', { on: true } ) ); } else { row.appendChild( act( __( 'Resume background work' ), 'ai/pause', { on: false } ) ); }
+		if ( waiting ) { row.appendChild( act( __( 'Cancel waiting suggestions' ), 'ai/queue/cancel', { what: 'suggestions' }, __( 'Take back every page that waits for the AI? Pages in work are finished.' ) ) ); }
+		if ( open ) { row.appendChild( act( __( 'Cancel waiting drafts' ), 'ai/queue/cancel', { what: 'drafts' }, __( 'Take back every draft that waits or is being written? A running draft stops before its next request.' ) ) ); }
+		if ( s.batch && ! s.batch.cancel ) { row.appendChild( act( __( 'Cancel the batch' ), 'ai/queue/cancel', { what: 'batch' }, __( 'Ask the service to stop the batch? Pages it has finished are still delivered and charged.' ) ) ); }
+		row.appendChild( msg );
+		c.appendChild( row );
+		return c;
 	}
 
 	/* Review queue --------------------------------------------------------- */
@@ -230,7 +302,7 @@
 	};
 	var STATE_LABEL = { applied: 'Applied', rejected: 'Rejected', stale: 'Changed since the suggestion, not applied', outdated: 'Page was rewritten, suggestion is out of date', replaced: 'Replaced by a newer suggestion', kept: 'Edited after it was applied, not reverted', reverted: 'Reverted', failed: 'Failed' };
 
-	var STATUS = { queued: 'Waiting in queue', running: 'In progress', pending: 'Ready for review', applied: 'Applied', reverted: 'Reverted', failed: 'Failed', skipped: 'Skipped', rejected: 'Rejected', outdated: 'Out of date', replaced: 'Replaced' };
+	var STATUS = { queued: 'Waiting in queue', running: 'In progress', pending: 'Ready for review', applied: 'Applied', reverted: 'Reverted', failed: 'Failed', skipped: 'Skipped', rejected: 'Rejected', outdated: 'Out of date', replaced: 'Replaced', cancelled: 'Cancelled' };
 	var uid = 0;
 	var review = { status: 'pending', page: 1 };
 
@@ -239,7 +311,7 @@
 		var c = card( __( 'Review queue' ), __( 'Check what the AI suggests. Edit any text before applying. Applied changes can be reverted.' ) );
 		rootEl.appendChild( c );
 		var sel = h( 'select', { 'class': 'seo-input seo-input--short', 'aria-label': __( 'Show' ), onChange: function () { review.status = sel.value; review.page = 1; loadList(); } } );
-		[ [ 'pending', 'Ready for review' ], [ 'applied', 'Applied' ], [ 'queued', 'Waiting in queue' ], [ 'failed', 'Failed / skipped / rejected' ], [ 'all', 'All' ] ].forEach( function ( o ) {
+		[ [ 'pending', 'Ready for review' ], [ 'applied', 'Applied' ], [ 'queued', 'Waiting in queue' ], [ 'failed', 'Failed, skipped, rejected or cancelled' ], [ 'all', 'All' ] ].forEach( function ( o ) {
 			var opt = h( 'option', { value: o[ 0 ], text: __( o[ 1 ] ) } );
 			if ( o[ 0 ] === review.status ) { opt.selected = true; }
 			sel.appendChild( opt );
@@ -427,7 +499,7 @@
 					if ( window.confirm( __( 'Put the previous values back?' ) ) ) { post( 'ai/proposals/' + p.id + '/revert', {} ); }
 				} ) );
 			}
-			if ( [ 'failed', 'skipped', 'rejected', 'outdated', 'replaced' ].indexOf( p.status ) !== -1 && cfg.manage ) {
+			if ( [ 'failed', 'skipped', 'rejected', 'outdated', 'replaced', 'cancelled' ].indexOf( p.status ) !== -1 && cfg.manage ) {
 				actions.appendChild( btn( __( 'Try again' ), 'seo-button--secondary', function () {
 					statusEl( msg, __( 'Queued.' ), 'ok' );
 					api( 'ai/proposals/' + p.id + '/requeue', 'POST', {} ).catch( function ( e ) { statusEl( msg, e.message, 'error' ); } );
@@ -529,13 +601,15 @@
 
 	function logTab() {
 		rootEl.textContent = '';
-		var c = card( __( 'Activity log' ), __( 'The last 60 AI requests. Kept for 400 days.' ) );
+		var c = card( __( 'Activity log' ), __( 'The last 60 AI requests, each attempt on its own. Kept for 400 days.' ) );
 		rootEl.appendChild( c );
 		api( 'ai/log' ).then( function ( d ) {
 			if ( ! d.items.length ) { c.appendChild( note( __( 'No requests yet. Each question to the AI is listed here with its model, tokens and result.' ), 'empty' ) ); return; }
-			c.appendChild( table( [ __( 'Time (UTC)' ), __( 'Type' ), __( 'Page' ), __( 'Model' ), __( 'Tokens' ), __( 'Result' ) ],
+			c.appendChild( table( [ __( 'Time (UTC)' ), __( 'Type' ), __( 'Page' ), __( 'Model' ), __( 'Tokens' ), __( 'Cost' ), __( 'Result' ) ],
 				d.items.map( function ( r ) {
-					return [ r.created_at, r.kind, r.post_title || '', r.model || '', ( Number( r.tokens_in ) + Number( r.tokens_out ) ), Number( r.ok ) ? 'OK' : r.error ];
+					var state = { open: __( 'Waiting for the answer' ), unsure: __( 'Outcome unknown, highest amount counted' ), free: __( 'Not charged' ) }[ r.state ];
+					var cost = r.cost === null || r.cost === undefined ? ( Number( r.tokens_in ) + Number( r.tokens_out ) ? __( 'not known' ) : '' ) : ( r.state === 'open' || r.state === 'unsure' ? fmt( 'up to %s', usd( r.cost, 4 ) ) : usd( r.cost, 4 ) );
+					return [ r.created_at, r.kind + ( r.mode && r.mode !== 'manual' ? ' (' + r.mode + ')' : '' ), r.post_title || '', r.model || '', ( Number( r.tokens_in ) + Number( r.tokens_out ) ) + ( Number( r.searches ) ? ' + ' + fmt( '%d searches', Number( r.searches ) ) : '' ), cost, Number( r.ok ) ? 'OK' : [ state, r.error ].filter( Boolean ).join( ': ' ) ];
 				} ) ) );
 		} ).catch( function ( e ) { c.appendChild( note( e.message, 'error' ) ); } );
 	}
@@ -613,7 +687,7 @@
 		} );
 	}
 
-	window.seoSuiteAIUI = { h: h, btn: btn, note: note, card: card, list: list, busy: busy, fmt: fmt, __: __, cfg: cfg, rootEl: rootEl };
+	window.seoSuiteAIUI = { h: h, btn: btn, note: note, card: card, list: list, busy: busy, fmt: fmt, __: __, cfg: cfg, rootEl: rootEl, askCost: askCost, costText: costText };
 
 	/* Boot --------------------------------------------------------------------- */
 

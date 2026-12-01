@@ -51,7 +51,8 @@ final class Provider_Openai extends Provider {
 			'store'             => false,
 		);
 		if ( ! empty( $opts['web_search'] ) ) {
-			$payload['tools'] = array( array( 'type' => 'web_search' ) );
+			$payload['tools']          = array( array( 'type' => 'web_search' ) );
+			$payload['max_tool_calls'] = $this->max_searches( $opts );
 		} elseif ( ! empty( $opts['json'] ) ) {
 			$payload['text'] = array( 'format' => array( 'type' => 'json_object' ) );
 		}
@@ -68,7 +69,12 @@ final class Provider_Openai extends Provider {
 
 		$text = '';
 		$src  = array();
+
+		$this->searches = 0;
 		foreach ( (array) ( isset( $body['output'] ) ? $body['output'] : array() ) as $item ) {
+			if ( is_array( $item ) && isset( $item['type'] ) && 'web_search_call' === $item['type'] ) {
+				$this->searches++;
+			}
 			if ( ! is_array( $item ) || ! isset( $item['type'] ) || 'message' !== $item['type'] ) {
 				continue;
 			}

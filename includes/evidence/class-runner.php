@@ -87,7 +87,7 @@ final class Runner {
 
 	/** Pages whose waiting time is over are looked at once, with all their reasons together. */
 	private static function release() {
-		if ( ! Settings::get( 'enabled' ) ) {
+		if ( ! Settings::automatic() ) {
 			return;
 		}
 		foreach ( Stability::due() as $s ) {

@@ -74,10 +74,10 @@ Not sent: visitors' data, orders, users, passwords, API keys of others. Only use
 
 | Setting | Meaning |
 |---|---|
-| *Run the agent automatically in the background* off (default) | Only what you start by hand |
+| *Run the agent automatically in the background* off (default) | Only what you start by hand. To switch it on, a budget per day or month must be saved |
 | …on, mode **Review first** (default) | Suggestions are made in the background and all wait for you |
 | …on, mode **Auto-apply SEO fields** | Title, description, keyphrase and alt text are applied when the field is empty or still holds the agent's own text. Everything else waits |
-| *Queue new content when it is published* (on) | Adds it to the queue, if the background is on |
+| *Queue new content when it is published* (off) | Adds it to the queue, if the background is on |
 | *Scan the whole site regularly* (off) | A full pass at most once a week |
 | *Existing SEO text* | Only empty; also too short or too long (default); rewrite everything |
 
@@ -87,21 +87,34 @@ Never automatic, in any mode: texts written by a person, social texts (since 1.0
 
 | Control | Where | Default |
 |---|---|---|
-| Daily request limit | Automation | 100 (0 = no limit) |
-| Monthly budget in US dollars | Automation | empty |
-| Model prices | Automation | known for current Claude models; enter others yourself |
+| Stop all AI requests | Dashboard | not pressed |
+| Pause background work | Dashboard | not pressed |
+| AI tasks at the same time | Automation | 1 (at most 3) |
+| AI requests per day | Automation | 20 (every attempt counts) |
+| Budget per day | Automation | $1 |
+| Budget per month | Automation | $10 |
+| Limit per task | Automation | $0.25 |
+| Connection tests | fixed | 10 a day |
+| Model prices, web search fee | Automation | known for current Claude models; enter others yourself |
 | Cheaper model for simple fields | Automation | empty |
 | Batch (Claude only, half price, up to 24 hours) | Automation | off |
+| Web search | Advanced | off; Gemini has its own switch |
 | Competitor explanations per day | Search Console and external agents | 0 |
 | AI summary of the monthly report | same | off |
 | Weekly AI search checks | same | off |
 
-- At 80% of the daily limit, background work stops and the rest is kept for people. Scans may use 40% of the limit, competitors 20%, reports 20%, AI search 10%.
-- With a budget set and an unknown model price, requests are refused instead of guessed.
-- Web search fees of the provider are not included in the calculated cost.
-- Before a scan, an estimate is shown once at least three earlier requests exist.
+- **Before** a request is sent, its highest possible cost is reserved. If it does not fit into the task, the day or the month, it is not sent. Afterwards the real cost replaces it. So a page is sometimes refused although it would have cost less.
+- As long as any of these amounts is set, a model or web search without a known price is refused.
+- At 80% of a limit you get a warning and background work stops; the rest is kept for people. Scans may use 40% of the daily requests, competitors 20%, reports 20%, AI search 10%.
+- **Stop** works on everything before the next request. A request that has already been sent cannot be called back. It may take a few seconds to see that a task has ended.
+- **Pause** holds only background work. Saving settings does not lift it.
+- Waiting pages, waiting drafts and an open batch can be cancelled. Pages of a batch that are already finished are still delivered and charged.
+- After a timeout or a server error nothing is repeated by itself. The reserved amount stays counted, because it may have been charged.
+- Before a queue run, a bulk order and a draft, an estimate is shown. After enough earlier requests it also names the usual cost.
+- Keyword figures (DataForSEO) count toward the budgets.
+- All times are UTC.
 
-Also set a hard limit in your provider account; that is the only one that cannot be wrong.
+Amounts are calculated from list prices. Your provider's bill decides, so also set a hard limit in your provider account.
 
 ## 7.7 Second provider (fallback)
 
@@ -109,7 +122,7 @@ Also set a hard limit in your provider account; that is the only one that cannot
 
 ## 7.8 The background worker
 
-Runs every five minutes through WP-Cron while the agent is on, with *Pages per background run* (3) each. Key, billing, model or outage errors pause the queue instead of failing every page; outages are retried by themselves, for the rest fix the cause and press **Resume now**.
+Runs every five minutes through WP-Cron while the agent is on, with *Pages per background run* (1) each. Key, billing, model or outage errors pause the queue instead of failing every page; outages are tried again later by themselves, for the rest fix the cause and press **Resume now**. A request that timed out is never repeated by itself, because it may already have been charged: the page is marked and waits for you.
 
 If `DISABLE_WP_CRON` is set, or the site has few visitors, let the server call WordPress every five minutes:
 
@@ -136,7 +149,7 @@ Only one request is made per page and reason. After a result a page rests: 30 da
 | Key refused | Copy it again; check that the account has credit |
 | Model not found | Enter a current model name |
 | "The daily AI request limit … has been reached" | Wait, or raise it |
-| "A monthly budget is set, but the price … is not known" | Add a line under *Model prices* |
+| "The price of the model … is not known" | Add a line under *Model prices* |
 | Queue does not move | WP-Cron, or the queue is paused |
 | Key is not saved | OpenSSL missing: use a constant |
 | A page is never suggested | noindex, protected, resting, nearly empty, type not chosen, or the field is switched off |

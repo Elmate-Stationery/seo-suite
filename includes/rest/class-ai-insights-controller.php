@@ -37,7 +37,7 @@ final class AI_Insights_Controller {
 		$r( 'queue', 'POST', array( $this, 'queue' ) );
 		$r( 'links', 'POST', array( $this, 'links' ) );
 		$r( 'faq', 'POST', array( $this, 'faq' ) );
-		$r( 'redirects', 'GET', array( $this, 'redirects' ) );
+		$r( 'redirects', 'POST', array( $this, 'redirects' ) );
 		$r( 'redirects/apply', 'POST', array( $this, 'redirect_apply' ) );
 		$r( 'ab', 'GET', array( $this, 'ab_list' ) );
 		$r( 'ab/start', 'POST', array( $this, 'ab_start' ) );

@@ -8,7 +8,58 @@ All versions of SEO Suite, newest first. The short version is in `readme.txt`; t
 - Dates are the **dates of the Git commits**, not proven release dates. Git begins with 0.8.0; older versions come from `readme.txt` only and have no date.
 - Versions not listed (for example 0.9.2, or 0.2 to 0.5) have no record; nothing was guessed. Versions without a commit of their own are named in the next one that has one.
 
-## 1.0.3 – not committed yet
+## 1.2.0 – not committed yet
+
+AI credits are protected before a request is sent. Tests: 118, with 774 checks.
+
+### Added
+
+1. **Stop all AI requests** (AI Agent › Dashboard). Checked right before every request, also repeats, batches and connection tests. Work in progress stops before its next request.
+2. **Pause background work.** Saving settings does not lift it; only the button does.
+3. **Cancel** for waiting pages, waiting drafts and an open batch.
+4. **Running now** shows the task at work, since when, and for whom.
+5. **Limits in US dollars** per day, per month and per task. The highest possible cost is reserved before sending and replaced by the real cost afterwards. Web search fees, batches and keyword figures count. Warning at 80%.
+6. **An estimate** before a queue run, a bulk order and a draft.
+7. Activity log: each attempt has its own line, with the state, the searches and the task. Database version 10.
+
+### Changed
+
+8. **One AI task at a time**, for the whole site. *Before:* background work, buttons and drafts could run side by side. Up to three can be allowed.
+9. **Automation needs a saved budget.** Until an administrator saves a budget per day or per month, nothing runs in the background.
+10. **Defaults:** 20 requests a day (before 100), one page per run (before 3), *Queue new content when it is published* off, web search off. 0 requests a day no longer means "no limit"; it means 20.
+11. **No repeat after a timeout or a server error.** The service may already have worked and charged. Only answers that certainly cost nothing (busy, 429, 503, 529) are repeated, once. A lost request is marked and waits for a person; its reserved amount stays counted.
+12. **Drafts** use the same pause as the queue and at most three tries.
+13. **A batch without a clear answer** is not sent again by itself.
+14. **Connection tests** count, at most ten a day and one every 30 seconds.
+15. **Weekly AI search checks and competitor explanations** pause the queue after service errors; the monthly report obeys the pause.
+16. **Unknown prices are refused** when any limit in dollars is set. This also applies to the web search fee.
+17. Requests above 150,000 bytes are refused, and no request follows a redirect.
+18. Gemini web search has its own switch, off, because Gemini cannot be given a maximum number of searches.
+
+### After updating
+
+- Open AI Agent › Settings › Automation, check the limits and press **Save changes**. If the background agent was on without a monthly budget, it waits until you do.
+- With OpenAI, Gemini, DeepSeek, Mistral, xAI or OpenRouter, enter the price of your model under *Model prices*. For web search also enter its fee.
+- A saved daily request limit stays as it is; a saved 0 becomes 20.
+- A long draft with a large model may need a higher *Limit per task*, for example 0.50.
+- Switch web search on again if you use it and it was never saved as on.
+
+## 1.1.0 – not committed yet
+
+The documentation can be read inside WordPress. Tests: 85, with 561 checks; four tests are new.
+
+### Added
+
+1. **SEO Suite › Help.** Shows both user guides, all chapters and this changelog, with "On this page", previous and next, and a search over all sections. It reads the files in `docs`, so there is one text only, and it works without internet. Nothing is stored or sent.
+2. **For everyone who can use SEO Suite**, also SEO Editors and Reviewers. The developer reference is for administrators (`manage_options`) and is left out of the menu, links and search for others.
+3. **Help for this screen.** A link at the top of every SEO Suite and AI Agent screen opens the matching chapter.
+4. Links to Help on the Support screen and beside the plugin on the Plugins screen.
+
+### After updating
+
+- Keep the `docs` folder and `CHANGELOG.md` when you pack the plugin as a ZIP. Without them Help says that the page is not installed.
+
+## 1.0.3 – 2026-12-01
 
 Eight corrections found while writing the documentation. Tests: 81, with 455 checks; three tests are new.
 

@@ -70,7 +70,7 @@ final class Provider_Anthropic extends Provider {
 				array(
 					'type'     => 'web_search_20250305',
 					'name'     => 'web_search',
-					'max_uses' => isset( $opts['max_searches'] ) ? (int) $opts['max_searches'] : 5,
+					'max_uses' => $this->max_searches( $opts ),
 				),
 			);
 		}
@@ -94,6 +94,11 @@ final class Provider_Anthropic extends Provider {
 		}
 		$tin  = isset( $body['usage']['input_tokens'] ) ? (int) $body['usage']['input_tokens'] : 0;
 		$tout = isset( $body['usage']['output_tokens'] ) ? (int) $body['usage']['output_tokens'] : 0;
+		foreach ( array( 'cache_creation_input_tokens', 'cache_read_input_tokens' ) as $k ) {
+			$tin += isset( $body['usage'][ $k ] ) ? (int) $body['usage'][ $k ] : 0;
+		}
+		$this->searches = isset( $body['usage']['server_tool_use']['web_search_requests'] ) ? (int) $body['usage']['server_tool_use']['web_search_requests'] : 0;
+
 		$stop = isset( $body['stop_reason'] ) ? $body['stop_reason'] : '';
 		if ( 'refusal' === $stop ) {
 			return self::refused( $tin, $tout );

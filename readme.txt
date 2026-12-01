@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.0.3
+Stable tag: 1.2.0
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -28,6 +28,15 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 1.2.0 =
+* New: spending limits that hold before a request is sent: $1 a day, $10 a month and $0.25 per task by default, plus 20 requests a day. The highest possible cost is reserved first and replaced by the real one.
+* New: Stop all AI requests, Pause background work, and cancel for queued pages, drafts and batches.
+* New: one AI task at a time for the whole site. Background automation needs a budget that an administrator saved.
+* Changed: after a timeout nothing is sent again by itself. Every attempt counts. Unknown prices are refused. Web search is off until you allow it.
+
+= 1.1.0 =
+* New: SEO Suite > Help shows the guides, all chapters and the changelog inside WordPress, with search. Every SEO Suite and AI Agent screen links to its chapter. For everyone who can use SEO Suite.
 
 = 1.0.3 =
 * New: protect a page by hand, in the editor and on the Content screen.

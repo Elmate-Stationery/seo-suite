@@ -61,7 +61,7 @@ A figure is not asked again for 30 days. It is always shown apart from observed 
 - **Keyword ideas:** real Google autocomplete queries plus AI ideas, each marked with its source. No volume, difficulty or ranking is shown, because these sources have none.
 - **Competitor analysis:** reads up to three pages and compares title, description, headings, length of the main content and schema with yours. Leave the field empty to let the AI find pages (needs web search).
 
-**Set up.** A provider; *Allow web search* and *Use Google autocomplete* are on by default. **Cost:** one request each, plus search fees.
+**Set up.** A provider; *Allow web search* is off by default, *Use Google autocomplete* is on. **Cost:** one request each, plus search fees.
 
 ## 10.4 Content list
 

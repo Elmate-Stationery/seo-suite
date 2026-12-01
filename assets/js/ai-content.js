@@ -134,13 +134,16 @@
 	function run( load, msg ) {
 		var b = btn( __( 'Write now' ), 'seo-button--primary', function () {
 			busy( b, true );
-			( function next() {
-				setStatus( msg, __( 'Writing… this can take a few minutes.' ) );
-				return api( 'content/jobs/run', 'POST', {} ).then( function ( r ) {
-					if ( r.error ) { setStatus( msg, r.error, 'error' ); }
-					return r.done && ! r.stopped && ! r.error && r.remaining ? next() : load();
-				} );
-			}() ).catch( fail( msg ) ).then( function () { busy( b, false ); } );
+			window.seoSuiteAIUI.askCost( 'drafts', __( 'Write the waiting drafts?' ) ).then( function ( go ) {
+				if ( ! go ) { return null; }
+				return ( function next() {
+					setStatus( msg, __( 'Writing… this can take a few minutes.' ) );
+					return api( 'content/jobs/run', 'POST', {} ).then( function ( r ) {
+						if ( r.error ) { setStatus( msg, r.error, 'error' ); }
+						return r.done && ! r.stopped && ! r.busy && ! r.error && r.remaining ? next() : load();
+					} );
+				}() );
+			} ).catch( fail( msg ) ).then( function () { busy( b, false ); } );
 		} );
 		return b;
 	}

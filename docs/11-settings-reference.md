@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) · Previous: [Competitors and content](10-competitors-and-content.md) · Next: [Developer reference](12-developer-reference.md) · Plain guide: [User guide: Settings](USER-GUIDE-SETTINGS.md)
 
-Every setting with its default in version 1.0.3, taken from the plugin code. Press **Save changes** after editing. Variables for templates are listed in [Search appearance](02-search-appearance.md).
+Every setting with its default in version 1.2.0, taken from the plugin code. Press **Save changes** after editing. Variables for templates are listed in [Search appearance](02-search-appearance.md).
 
 ## 11.1 SEO Suite › Settings
 
@@ -362,13 +362,17 @@ Choose an AI provider. Keys are stored encrypted and are never included in setti
 | Second provider | None | Asked once when the first one is down, out of credit or refuses the key. It needs its own saved key. Page text is then sent to that service too. |
 | Cheaper model for simple fields | (empty) | A model of the selected provider for requests that only ask for alt text, social text or an excerpt, for example claude-haiku-5-5. Empty = the normal model. |
 | Send background pages as a batch (Claude only) | Off | Half the price. Pages found by the site scan or sent together are answered within 24 hours instead of at once. Needs the background agent. |
-| Run the agent automatically in the background | Off | Uses WP-Cron to work through the queue every few minutes. Off = only manual runs. |
+| Run the agent automatically in the background | Off | Uses WP-Cron to work through the queue every few minutes. Off = only manual runs. Needs a daily or monthly budget below, saved by an administrator. |
 | What happens with the AI results | Review first (recommended) | Review: you approve everything. Auto: SEO titles, descriptions, keyphrases and image alt text are applied by themselves when the field is empty or was written by the agent. Text written by a person, social texts, page titles, excerpts, product descriptions and FAQs always wait for your approval. You can always revert. |
-| Queue new content when it is published | On | Only works while the background agent is on. |
+| Queue new content when it is published | Off | Only works while the background agent is on. |
 | Scan the whole site regularly for weak SEO | Off | Finds existing content that needs work and adds it to the queue (a full pass at most once a week). |
-| Pages per background run | 3 | More is faster and heavier. Allowed: 1–10. |
-| Daily AI request limit | 100 | Hard stop to control cost. 0 = no limit. Each page uses one request, or two or three when an answer has to be repeated. Allowed: 0–5000. |
-| Monthly AI budget in US dollars | (empty) | The agent stops when this month's calculated cost reaches it. Empty = no budget. Web search fees of the provider are not included. |
+| Pages per background run | 1 | One after the other, in one run. Allowed: 1–10. |
+| AI tasks at the same time | 1 | For the whole site: background work, buttons, drafts and chat together. 1 is recommended. Allowed: 1–3. |
+| AI requests per day | 20 | Every attempt counts, also repeated ones. Background work stops at 80%. Days start at 00:00 UTC. Allowed: 1–5000; 0 counts as 20. |
+| Budget per day in US dollars | 1 | The most a request may cost is reserved before it is sent. What does not fit is not sent. Empty = no daily budget. |
+| Budget per month in US dollars | 10 | Counts AI requests, web search fees and keyword figures. Warning at 80%. Empty = no monthly budget. |
+| Limit per task in US dollars | 0.25 | One page, one draft or one question. The highest possible cost counts, which is usually more than the real cost. Empty = no limit per task. |
+| Web search fee in US dollars per 1,000 searches | (empty) | Only needed for other providers than Claude, whose fee is known. |
 | Model prices | (empty) | Only needed for models the plugin does not know. One per line: model input output, in dollars per million tokens, for example: gpt-5-mini 0.25/2 |
 
 ### What the agent may change
@@ -425,7 +429,8 @@ Finding pages with little or no text, and writing drafts for them.
 | Add the site name to SEO titles when it fits | On | Only when the title stays short enough. |
 | Skip content that is set to noindex | On | Hidden pages are not sent to the AI. |
 | Let the AI look at the images for alt text | Off | Sends image URLs to the provider. Needs a publicly reachable site and uses more tokens. |
-| Allow web search in keyword research and competitor discovery | On | Uses the provider's built-in web search tool (may cost extra). |
+| Allow web search in keyword research and competitor discovery | Off | Uses the provider's built-in web search tool. Each search costs a fee and makes the request longer. |
+| Allow web search with Gemini | Off | Gemini can't be told a maximum number of searches. Ten are reserved per request, but more are possible. |
 | Use Google autocomplete suggestions in keyword research | On | Calls Google's public suggestion endpoint from your server. |
 | Maximum page text sent to the AI (characters) | 6000 | More text costs more tokens. Allowed: 1000–20000. |
 
@@ -450,4 +455,5 @@ Optional. Unlocks opportunity finder, content decay, cannibalization and title t
 | Check AI search every week | Off | Asks your AI provider up to 10 of your questions with web search and notes whether your site was cited. Costs requests and search fees. |
 | Keyword service: location code | (empty) | For DataForSEO, for example 2840 (United States) or 2050 (Bangladesh). |
 | Keyword service: language code | (empty) | For example en or bn. |
+| Keyword service: amount to reserve per request | 0.10 | In US dollars. Replaced by the real cost that the service reports. |
 | Enable the agent (MCP) endpoint | Off | Lets an external AI agent read SEO data and propose changes. Proposals always wait in your review queue. Requires a user with SEO Suite manager rights and a WordPress Application Password. |

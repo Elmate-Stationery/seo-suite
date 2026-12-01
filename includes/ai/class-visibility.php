@@ -174,7 +174,7 @@ final class Visibility {
 			return new \WP_Error( 'seo_suite_missing', __( 'Not found.', 'seo-suite' ), array( 'status' => 404 ) );
 		}
 		if ( ! Settings::supports( 'web' ) ) {
-			return new \WP_Error( 'seo_suite_ai_noweb', __( 'The selected AI provider has no web search. Choose Claude, OpenAI or Gemini.', 'seo-suite' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'seo_suite_ai_noweb', __( 'Web search is not available with the selected AI provider. Choose Claude or OpenAI, or allow it for Gemini in the settings.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
 		$res = Client::ask( 'visibility', 0, 'Answer the question of a user helpfully and briefly. Search the web first and name your sources.', $q['question'], array( 'web_search' => true, 'max_searches' => 3, 'max_tokens' => 900 ) );
 		if ( is_wp_error( $res ) ) {
@@ -217,7 +217,7 @@ final class Visibility {
 	/** Up to 10 questions, at most once a week each. A question that gave no usable answer also waits a week. */
 	public static function weekly() {
 		global $wpdb;
-		if ( ! Settings::get( 'visibility_weekly' ) || ! Settings::is_configured() || Queue::paused() || ! Settings::supports( 'web' ) ) {
+		if ( ! Settings::automatic( 'visibility_weekly' ) || ! Settings::is_configured() || Gate::stopped() || Queue::paused() || ! Settings::supports( 'web' ) ) {
 			return 0;
 		}
 		$since = time() - (int) ( 6.5 * DAY_IN_SECONDS );
@@ -238,6 +238,14 @@ final class Visibility {
 			if ( ! is_wp_error( $res ) ) {
 				$n++;
 				continue;
+			}
+			$problem = Queue::service_problem( $res );
+			if ( $problem ) {
+				Queue::pause( $problem, $res );
+			}
+			if ( Gate::unsure( $res ) ) { // Not again this week.
+				$tried[ (int) $id ] = time();
+				update_option( self::TRIED, $tried, false );
 			}
 			if ( ! self::only_this( $res ) ) {
 				break; // The account, the budget or the service: the next question would fail too.

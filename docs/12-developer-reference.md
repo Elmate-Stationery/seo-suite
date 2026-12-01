@@ -12,7 +12,7 @@ Plain PHP 7.4+, no Composer, no build step. Namespace `SEO_Suite`; `SEO_Suite\AI
 | `uninstall.php` | Deletes data, only when that option is on |
 | `includes/*.php` | Plugin, installer, options, meta, database, capabilities, settings schema, template functions |
 | `includes/config` | Default settings |
-| `includes/admin` | Menus, screens, forms, dashboard widget, multisite |
+| `includes/admin` | Menus, screens, forms, dashboard widget, multisite, Help (`class-help.php`, `class-markdown.php`) |
 | `includes/editor` | Editor box, category fields, user fields, list columns |
 | `includes/frontend` | Titles, meta tags, canonical, robots, social, breadcrumbs, RSS |
 | `includes/schema`, `includes/blocks` | JSON-LD graph, Gutenberg blocks |
@@ -25,6 +25,7 @@ Plain PHP 7.4+, no Composer, no build step. Namespace `SEO_Suite`; `SEO_Suite\AI
 | `includes/content` | Content list, briefs, drafts, checks, links, categories |
 | `includes/rest` | REST controllers |
 | `assets`, `languages`, `tests` | CSS/JS, translations, tests |
+| `docs`, `CHANGELOG.md` | These pages; shown by SEO Suite › Help |
 
 ## 12.2 Template functions, shortcode, blocks
 
@@ -56,7 +57,7 @@ Plain PHP 7.4+, no Composer, no build step. Namespace `SEO_Suite`; `SEO_Suite\AI
 
 User meta: `_seo_u_facebook`, `_seo_u_twitter`, `_seo_u_instagram`, `_seo_u_linkedin`, and the author fields.
 
-**Tables** (`{prefix}seo_…`, 42; database version 9):
+**Tables** (`{prefix}seo_…`, 42; database version 10):
 
 | Area | Tables |
 |---|---|
@@ -80,6 +81,8 @@ User meta: `_seo_u_facebook`, `_seo_u_twitter`, `_seo_u_instagram`, `_seo_u_link
 | `seo_suite_daily` | Daily | Clean-up |
 | `seo_suite_indexnow` | Once, about a minute after a change | IndexNow queue |
 
+Every paid request goes the same way: `AI\Client` (or `Batch`, `Keyword_Data`) → `AI\Gate` (stop, pause, one place per task, waiting time per person) → `AI\Budget` (count, price, reserve) → the provider → `Budget::settle` (real cost). New features must use `Client::ask`; do not call a provider yourself.
+
 ## 12.5 REST API
 
 Base: `/wp-json/seo-suite/v1/`. Cookie login with REST nonce, or Application Password. Besides the capability, editing a page needs permission for that page.
@@ -94,7 +97,7 @@ Base: `/wp-json/seo-suite/v1/`. Cookie login with REST nonce, or Application Pas
 | `editor/keyphrase-usage`, `editor/insights` | Editing posts |
 | `ai/preview`, `ai/chat` | Editing that page |
 | `ai/proposals`, `ai/proposals/{id}/apply\|reject\|revert` | `seo_manage_options` or `seo_review_content` |
-| `ai/status`, `ai/settings`, `ai/test`, `ai/scan`, `ai/estimate`, `ai/queue/run`, `ai/queue/resume`, `ai/proposals/{id}/requeue`, `ai/apply-safe`, `ai/log`, `ai/research/keywords`, `ai/research/competitors` | `seo_manage_options` |
+| `ai/status`, `ai/settings`, `ai/test`, `ai/scan`, `ai/estimate`, `ai/queue/run`, `ai/queue/resume`, `ai/queue/cancel` (`what`: `suggestions`, `drafts`, `batch`), `ai/stop`, `ai/pause`, `ai/proposals/{id}/requeue`, `ai/apply-safe`, `ai/log`, `ai/research/keywords`, `ai/research/competitors` | `seo_manage_options` |
 | `ai/insights/` + `gsc-test`, `opportunities`, `decay`, `cannibalization`, `queue`, `links`, `faq`, `redirects`, `redirects/apply`, `ab`, `ab/start`, `ab/finish` | `seo_manage_options` |
 | `assistant/ask`, `assistant/act`, `memory`, `memory/suggest`, `memory/{id}`, `memory/{id}/delete`, `learning`, `learning/clear`, `visibility`, `visibility/questions`, `visibility/questions/{id}/check\|delete`, `clicks`, `clicks/clear` | `seo_manage_options` |
 | `competitors`, `competitors/{id}`, `competitors/{id}/status\|scan\|pages\|products`, `competitors/changes`, `competitors/changes/{id}/explain`, `competitors/keywords`, `competitors/keyword`, `competitors/page/{id}`, `competitors/product/{id}`, `opportunities`, `opportunities/refresh`, `opportunities/{id}` | `seo_manage_options` |
@@ -122,6 +125,8 @@ Base: `/wp-json/seo-suite/v1/`. Cookie login with REST nonce, or Application Pas
 | `seo_suite_allowed_query_vars` ( `$vars` ) | Parameters kept by the address cleaning |
 | `seo_suite_extra_content` ( `''`, `$post` ) | More text of a page (page builders, custom fields) |
 | `seo_suite_ai_hold`, `seo_suite_ai_wait_until`, `seo_suite_ai_checks` | Holding back, waiting times, checks after applying |
+| `seo_suite_ai_cooldown` (3 seconds) | Pause between two requests of one person |
+| `seo_suite_ai_max_prompt` (150000 bytes) | Longest request, instructions included |
 | `seo_suite_ai_min_words` (20) | Below this a page is not sent to the AI |
 | `seo_suite_ai_can_encrypt` | Whether keys can be encrypted |
 | `seo_suite_content_min_facts`, `seo_suite_content_builder`, `seo_suite_functional_page` | Drafts and content list |
@@ -146,7 +151,7 @@ add_filter( 'seo_suite_allowed_query_vars', function ( $vars ) {
 php tests/run.php
 ```
 
-81 tests with 455 checks (1.0.3). They need no WordPress, database, network or key, because WordPress is replaced by stubs (`tests/stubs.php`). They do not prove behaviour on a real site.
+118 tests with 774 checks (1.2.0). They need no WordPress, database, network or key, because WordPress is replaced by stubs (`tests/stubs.php`). They do not prove behaviour on a real site.
 
 ## 12.9 Releasing a version
 
@@ -154,4 +159,5 @@ php tests/run.php
 2. Raise the database version only when tables change.
 3. Add the short notes to `readme.txt` and the full entry to [CHANGELOG.md](../CHANGELOG.md).
 4. Update the affected pages here; regenerate the defaults in chapter 11.
-5. Run the tests. Leave `tests` and `docs` out of a distribution ZIP if you wish.
+5. A new chapter goes into `Help::docs()`, a new screen or tab into `Help::screens()`. The tests check that every link and anchor exists. Headings, flat lists, tables, code blocks, bold, italic and links are supported; HTML is shown as text.
+6. Run the tests. Leave `tests` out of a distribution ZIP if you wish; keep `docs` and `CHANGELOG.md`, because Help reads them.

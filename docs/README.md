@@ -1,8 +1,10 @@
 # SEO Suite documentation
 
-Version 1.0.3 · WordPress 6.0+ · PHP 7.4+
+Version 1.2.0 · WordPress 6.0+ · PHP 7.4+
 
 SEO Suite is a WordPress plugin for titles, descriptions, schema, sitemaps, redirects and content checks, with an AI Agent that suggests improvements and waits for approval. It never invents search volume, difficulty, rankings or Google figures; where there is no reliable data it says so.
+
+In WordPress you find all of this under **SEO Suite › Help**, with a search.
 
 ## Start here
 
@@ -57,4 +59,4 @@ SEO Suite is a WordPress plugin for titles, descriptions, schema, sitemaps, redi
 
 ## About these pages
 
-They describe the code of 1.0.3. Names of buttons and settings are written as on screen. Update them together with the code ([12.9](12-developer-reference.md#129-releasing-a-version)).
+They describe the code of 1.2.0. Names of buttons and settings are written as on screen. Update them together with the code ([12.9](12-developer-reference.md#129-releasing-a-version)).

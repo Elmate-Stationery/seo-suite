@@ -13,10 +13,12 @@ namespace SEO_Suite\Content;
 use SEO_Suite\AI\Applier;
 use SEO_Suite\AI\Budget;
 use SEO_Suite\AI\Fingerprint;
+use SEO_Suite\AI\Gate;
 use SEO_Suite\AI\Optimizer;
 use SEO_Suite\AI\Ownership;
 use SEO_Suite\AI\Queue;
 use SEO_Suite\AI\Settings;
+use SEO_Suite\AI\Store;
 use SEO_Suite\Capabilities;
 use SEO_Suite\Database;
 use SEO_Suite\Evidence\Audit;
@@ -33,7 +35,8 @@ defined( 'ABSPATH' ) || exit;
 final class Jobs {
 
 	const CRON  = 'seo_suite_content_run';
-	const LOCK  = 'seo_suite_content_lock';
+	/** How often a draft may meet a problem before a person has to look at it. */
+	const TRIES = 3;
 	const BATCH = 10;
 	const OPEN  = array( 'queued', 'running', 'questions', 'draft' );
 
@@ -312,26 +315,29 @@ final class Jobs {
 	public static function tick() {
 		$r = self::process( 2 );
 		if ( $r['remaining'] && ! $r['stopped'] ) {
-			self::kick( 60 );
+			self::kick( $r['busy'] ? 5 * MINUTE_IN_SECONDS : 60 );
 		}
 	}
 
-	/** @return array{done:int,remaining:int,stopped:bool,error:string} */
+	/** @return array{done:int,remaining:int,stopped:bool,busy:bool,error:string} */
 	public static function process( $limit = 1 ) {
 		global $wpdb;
-		$out = array( 'done' => 0, 'remaining' => 0, 'stopped' => false, 'error' => '' );
+		$out = array( 'done' => 0, 'remaining' => 0, 'stopped' => false, 'busy' => false, 'error' => '' );
 		$t   = self::t();
-		if ( ! get_transient( self::LOCK ) ) {
-			set_transient( self::LOCK, 1, 10 * MINUTE_IN_SECONDS );
+		$got = Gate::acquire( 'draft' );
+		if ( is_wp_error( $got ) ) {
+			$out['busy']  = true;
+			$out['error'] = $got->get_error_message();
+		} else {
 			if ( function_exists( 'set_time_limit' ) ) {
 				@set_time_limit( 600 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 			}
 			try {
 				while ( $out['done'] < $limit ) {
-					$stop = Queue::paused();
+					$stop = self::barred();
 					if ( $stop ) {
 						$out['stopped'] = true;
-						$out['error']   = $stop['message'];
+						$out['error']   = $stop->get_error_message();
 						break;
 					}
 					$id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM `{$t}` WHERE status = 'queued' AND ( next_at IS NULL OR next_at <= %s ) ORDER BY id LIMIT 1", self::now() ) ); // phpcs:ignore WordPress.DB
@@ -342,18 +348,32 @@ final class Jobs {
 					$out['done']++;
 					if ( is_wp_error( $res ) ) {
 						$out['error'] = $res->get_error_message();
-						if ( 'seo_suite_ai_limit' === $res->get_error_code() || Queue::service_problem( $res ) ) {
+						if ( Gate::waits( $res ) || Queue::service_problem( $res ) ) {
 							$out['stopped'] = true;
 							break;
 						}
 					}
 				}
 			} finally {
-				delete_transient( self::LOCK );
+				Gate::$alive = null;
+				Gate::release();
 			}
 		}
 		$out['remaining'] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$t}` WHERE status IN ('queued','running')" ); // phpcs:ignore WordPress.DB
 		return $out;
+	}
+
+	/** Everything stopped, or a pause. @return \WP_Error|null */
+	private static function barred() {
+		$e = Gate::check();
+		$p = $e ? null : Queue::paused();
+		return $p ? self::err( $p['message'], 429, 'seo_suite_ai_paused' ) : $e;
+	}
+
+	/** Is somebody still waiting for this draft? */
+	private static function live( $id ) {
+		$j = self::get( $id );
+		return $j && 'running' === $j['status'];
 	}
 
 	private static function usage( $id, array $u ) {
@@ -362,21 +382,47 @@ final class Jobs {
 	}
 
 	private static function fail( array $j, \WP_Error $e ) {
-		if ( 'seo_suite_ai_limit' === $e->get_error_code() ) {
-			self::set( $j['id'], array( 'status' => 'queued', 'next_at' => self::now( HOUR_IN_SECONDS ), 'note' => $e->get_error_message() ) );
+		$problem = Queue::service_problem( $e );
+		if ( $problem ) {
+			Queue::pause( $problem, $e ); // The service has a problem, not this draft. Everything else waits too.
+		}
+		if ( ! self::live( $j['id'] ) ) {
+			return $e; // Rejected meanwhile.
+		}
+		if ( Gate::waits( $e ) ) {
+			self::set( $j['id'], array( 'status' => 'queued', 'next_at' => self::now( 'seo_suite_ai_limit' === $e->get_error_code() ? HOUR_IN_SECONDS : 10 * MINUTE_IN_SECONDS ), 'note' => mb_substr( $e->get_error_message(), 0, 250 ) ) );
 			return $e;
 		}
-		if ( Queue::service_problem( $e ) ) {
-			// The service has a problem, not this draft.
-			self::set( $j['id'], array( 'status' => 'queued', 'next_at' => self::now( 1800 ), 'note' => mb_substr( $e->get_error_message(), 0, 250 ) ) );
+		if ( Gate::unsure( $e ) ) {
+			self::set( $j['id'], array( 'status' => 'failed', 'next_at' => null, 'note' => self::lost_note() ) );
+			Store::give_up( 'draft-' . $j['id'] );
 			return $e;
 		}
-		$retry = $j['tries'] < 2 && 'seo_suite_ai_refused' !== $e->get_error_code() && 'seo_suite_ai_thin' !== $e->get_error_code();
+		$retry = $j['tries'] + 1 < self::TRIES && ! in_array( $e->get_error_code(), array( 'seo_suite_ai_refused', 'seo_suite_ai_thin', 'seo_suite_ai_task', 'seo_suite_ai_toolong' ), true );
 		self::set( $j['id'], array( 'status' => $retry ? 'queued' : 'failed', 'tries' => $j['tries'] + 1, 'next_at' => $retry ? self::now( 600 * ( $j['tries'] + 1 ) ) : null, 'note' => mb_substr( $e->get_error_message(), 0, 250 ) ) );
 		return $e;
 	}
 
+	private static function lost_note() {
+		return __( 'The answer got lost, but the service may have charged for it. Start the draft again if you want to repeat it.', 'seo-suite' );
+	}
+
 	private static function write( array $j ) {
+		$id           = $j['id'];
+		Gate::$alive  = static function () use ( $id ) {
+			global $wpdb;
+			$wpdb->update( self::t(), array( 'updated_at' => self::now() ), array( 'id' => $id, 'status' => 'running' ) ); // phpcs:ignore WordPress.DB
+		};
+		Budget::$task = 'draft-' . $id;
+		try {
+			return self::steps( $j );
+		} finally {
+			Budget::$task = '';
+			Gate::$alive  = null;
+		}
+	}
+
+	private static function steps( array $j ) {
 		$b = Briefs::get( $j['brief'] );
 		if ( ! $b ) {
 			return self::fail( array( 'tries' => 9 ) + $j, self::err( __( 'The brief was deleted.', 'seo-suite' ) ) );
@@ -395,21 +441,33 @@ final class Jobs {
 				return self::fail( $j, $o );
 			}
 			self::usage( $j['id'], $o['usage'] );
+			Queue::resume();
 			$must = array_filter( $o['questions'], static function ( $q ) use ( $j ) {
 				return $q['must'] && empty( $j['answers'][ $q['q'] ] );
 			} );
 			self::set( $j['id'], array(), array( 'outline' => $o['outline'], 'questions' => $o['questions'] ) );
+			if ( ! self::live( $j['id'] ) ) {
+				return true; // Rejected while the outline was made.
+			}
 			if ( $must ) {
 				self::set( $j['id'], array( 'status' => 'questions', 'note' => __( 'Waiting for facts only you know.', 'seo-suite' ) ) );
 				return true;
 			}
-			$j = self::get( $j['id'] );
+			$j    = self::get( $j['id'] );
+			$stop = self::barred(); // The outline is kept; the text follows later.
+			if ( $stop ) {
+				return self::fail( $j, $stop );
+			}
 		}
 		$w = Generator::write( $b, $j );
 		if ( is_wp_error( $w ) ) {
 			return self::fail( $j, $w );
 		}
 		self::usage( $j['id'], $w['usage'] );
+		Queue::resume();
+		if ( ! self::live( $j['id'] ) ) {
+			return true;
+		}
 		$cols = array( 'status' => 'draft', 'note' => '', 'next_at' => null );
 		if ( 'create' === $j['mode'] && '' !== $w['title'] ) {
 			$cols['title'] = $w['title'];
@@ -433,6 +491,13 @@ final class Jobs {
 	/** Something stopped in the middle. */
 	public static function recover() {
 		global $wpdb;
+		$old = self::now( -20 * MINUTE_IN_SECONDS );
+		foreach ( (array) $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM `' . self::t() . "` WHERE status = 'running' AND updated_at < %s", $old ) ) as $id ) { // phpcs:ignore WordPress.DB
+			if ( Store::lost( 'draft-' . (int) $id ) ) { // A request was on its way. Sending it again could pay twice.
+				self::set( (int) $id, array( 'status' => 'failed', 'note' => self::lost_note() ) );
+				Store::give_up( 'draft-' . (int) $id );
+			}
+		}
 		$wpdb->query( $wpdb->prepare( 'UPDATE `' . self::t() . "` SET status = 'queued', tries = tries + 1, next_at = NULL WHERE status = 'running' AND updated_at < %s AND tries < 3", self::now( -20 * MINUTE_IN_SECONDS ) ) ); // phpcs:ignore WordPress.DB
 		$wpdb->query( $wpdb->prepare( 'UPDATE `' . self::t() . "` SET status = 'failed', note = 'stopped' WHERE status = 'running' AND updated_at < %s", self::now( -20 * MINUTE_IN_SECONDS ) ) ); // phpcs:ignore WordPress.DB
 		if ( $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM `' . self::t() . "` WHERE status = 'queued' AND ( next_at IS NULL OR next_at <= %s ) LIMIT 1", self::now() ) ) ) { // phpcs:ignore WordPress.DB
@@ -520,7 +585,7 @@ final class Jobs {
 	}
 
 	public static function reject( $id, $why = '' ) {
-		$j = self::reviewable( $id, array( 'queued', 'questions', 'draft', 'failed' ) );
+		$j = self::reviewable( $id, array( 'queued', 'running', 'questions', 'draft', 'failed' ) );
 		if ( is_wp_error( $j ) ) {
 			return $j;
 		}
@@ -538,6 +603,13 @@ final class Jobs {
 		self::set( $id, array( 'status' => 'queued', 'tries' => 0, 'next_at' => null, 'note' => '', 'base_hash' => $j['obj'] ? self::hash( $j['type'], $j['obj'] ) : '' ), array( 'outline' => array(), 'sections' => array(), 'checks' => array() ) );
 		self::kick();
 		return true;
+	}
+
+	/** Take back drafts that wait, and tell the running one to stop before its next request. @return int */
+	public static function cancel_queued() {
+		global $wpdb;
+		$n = (int) $wpdb->query( $wpdb->prepare( 'UPDATE `' . self::t() . "` SET status = 'rejected', reviewer_id = %d, next_at = NULL, note = %s, updated_at = %s WHERE status IN ('queued','running')", get_current_user_id(), __( 'Cancelled.', 'seo-suite' ), self::now() ) ); // phpcs:ignore WordPress.DB
+		return $n;
 	}
 
 	/** Pages that received text today. */

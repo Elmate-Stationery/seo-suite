@@ -15,11 +15,11 @@ It looks for pages that need work, suggests better texts, and shows them to you.
 
 1. Get an API key from an AI service (Claude, ChatGPT, Gemini or another). It costs money per use; set a limit there. A normal chat subscription is not enough.
 2. **SEO Suite › AI Agent › Settings › Connection**: choose the service, paste the key, **Save and test connection**.
-3. **Automation**: leave "Review first". Set the daily limit (start with 20) and a monthly budget.
+3. **Automation**: leave "Review first". Check the requests per day (20) and the budgets per day, month and task, then **Save changes**. Background work starts only after a budget was saved.
 4. **Brand and language**: say in one or two true sentences what your business does, for whom, and which words to avoid.
 5. Optional, but very useful: [connect Search Console](09-search-console-and-results.md#91-connecting-google-search-console).
 
-With a monthly budget, the price of your model must be known. If you see a message about it, enter the price under *Model prices*.
+With a budget, the price of your model must be known. If you see a message about it, enter the price under *Model prices*.
 
 ## Your first suggestion (10 minutes)
 
@@ -106,7 +106,9 @@ You may see only Review queue, Content and Links. That depends on your role.
 
 ## What does it cost?
 
-Each page is usually one request, sometimes two or three. These need **no** AI: content list, links, competitors (reading), Search Console, indexing, alerts and reports. The Dashboard shows use and limits. At 80% of the daily limit, background work stops so that people can go on.
+Each page is usually one request, sometimes two or three. These need **no** AI: content list, links, competitors (reading), Search Console, indexing, alerts and reports. The Dashboard shows use and limits. At 80% of a limit, background work stops so that people can go on.
+
+The most a request may cost is checked **before** it is sent; what does not fit is not sent. One AI task runs at a time. In a hurry: **Stop all AI requests** on the Dashboard. More: [Cost control](07-ai-agent-setup.md#76-cost-control).
 
 ## A simple routine
 
@@ -122,12 +124,15 @@ Each page is usually one request, sometimes two or three. These need **no** AI: 
 |---|---|
 | "Connect an AI provider first" | Ask the administrator for a key |
 | Limit or budget reached | Wait, or ask to raise it |
+| "Another AI task is running" | Wait until it is finished |
+| All AI requests are stopped | An administrator starts them again on the Dashboard |
+| "The answer got lost…" | It is not repeated by itself; queue the page again if you want |
 | Queue paused | Read the notice, then **Resume now** |
 | No suggestion for a page | It is hidden, protected, resting or nearly empty; the reason is shown |
 | A suggestion is nonsense | Reject with a reason; improve *About the business* |
 | A wrong fact | Reject; correct your page or your notes |
 
-More: [Troubleshooting](13-troubleshooting.md).
+More: **Help for this screen** at the top of each screen, and [Troubleshooting](13-troubleshooting.md).
 
 ## Five rules
 

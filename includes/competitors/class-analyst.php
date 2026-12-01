@@ -11,6 +11,7 @@ namespace SEO_Suite\Competitors;
 use SEO_Suite\AI\Budget;
 use SEO_Suite\AI\Client;
 use SEO_Suite\AI\Guard;
+use SEO_Suite\AI\Gate;
 use SEO_Suite\AI\Queue;
 use SEO_Suite\AI\Settings;
 use SEO_Suite\Evidence\Opportunities;
@@ -43,8 +44,8 @@ final class Analyst {
 
 	/** Background: a few per hour within the daily limit. @return int */
 	public static function run() {
-		$day = (int) Settings::get( 'analyse_per_day' );
-		if ( $day < 1 || ! Settings::is_configured() || Queue::paused() ) {
+		$day = (int) Settings::automatic( 'analyse_per_day' );
+		if ( $day < 1 || ! Settings::is_configured() || Gate::stopped() || Queue::paused() ) {
 			return 0;
 		}
 		$key  = 'seo_suite_analysed';
@@ -59,6 +60,10 @@ final class Analyst {
 			$used++;
 			update_option( $key, array( 'd' => gmdate( 'Y-m-d' ), 'n' => $used ), false );
 			if ( is_wp_error( $r ) ) {
+				$problem = Queue::service_problem( $r );
+				if ( $problem ) {
+					Queue::pause( $problem, $r );
+				}
 				break;
 			}
 			$done++;

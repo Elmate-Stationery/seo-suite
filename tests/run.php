@@ -9,9 +9,11 @@
 
 // phpcs:ignoreFile
 
+use SEO_Suite\AI\Gate;
 use SEO_Suite\AI\Guard;
 use SEO_Suite\AI\Assistant;
 use SEO_Suite\AI\Batch;
+use SEO_Suite\AI\Budget;
 use SEO_Suite\AI\Chat;
 use SEO_Suite\AI\Learning;
 use SEO_Suite\AI\Memory;
@@ -34,7 +36,9 @@ use SEO_Suite\AI\Provider_Gemini;
 use SEO_Suite\AI\Provider_Openai;
 use SEO_Suite\AI\Queue;
 use SEO_Suite\AI\Secrets;
+use SEO_Suite\AI\Settings;
 use SEO_Suite\AI\Store;
+use SEO_Suite\Admin\Help;
 use SEO_Suite\Meta;
 use SEO_Suite\Redirects\Store as Redirects;
 use SEO_Suite\Technical\Crawl_Cleanup;
@@ -268,9 +272,14 @@ $tests['refusals are not retried'] = static function () {
 };
 $tests['HTTP retries'] = static function () {
 	anthropic();
-	T::$http = array( api_error( 529 ), api_error( 429, 'slow', '', array( 'retry-after' => '7' ) ), claude( '{"a":1}' ) );
-	T::same( array( 'a' => 1 ), Client::ask( 'generate', 1, 's', 'u', array( 'json' => true ) )['data'], 'third try' );
+	T::$http = array( api_error( 529 ), claude( '{"a":1}' ) );
+	T::same( array( 'a' => 1 ), Client::ask( 'generate', 1, 's', 'u', array( 'json' => true ) )['data'], 'second try' );
+	T::$http = array( api_error( 429, 'slow', '', array( 'retry-after' => '7' ) ), claude( '{"a":1}' ) );
+	T::same( array( 'a' => 1 ), Client::ask( 'generate', 1, 's', 'u', array( 'json' => true ) )['data'], 'after a wait' );
 	T::same( array( 2, 7 ), $GLOBALS['slept'], 'waits' );
+	T::same( array( 0 ), array_values( array_unique( array_column( T::$requests, 'redirection' ) ) ), 'redirects are not followed' );
+	T::$http = array( api_error( 529 ), api_error( 529 ) );
+	T::same( 'seo_suite_ai_api', Client::ask( 'generate', 1, 's', 'u', array() )->get_error_code(), 'no third try' );
 	T::$http = array( api_error( 401 ) );
 	T::same( 'seo_suite_ai_api', Client::ask( 'generate', 1, 's', 'u', array() )->get_error_code(), '401 once' );
 	T::$http = array( api_error( 429, 'slow', '', array( 'retry-after' => '600' ) ) );
@@ -383,13 +392,13 @@ $tests['bad key pauses until someone resumes'] = static function () {
 $tests['outage backs off, retries and clears'] = static function () {
 	anthropic();
 	$id = queued( 1 );
-	T::$http = array( api_error( 503 ), api_error( 503 ), api_error( 503 ) );
+	T::$http = array( api_error( 503 ), api_error( 503 ) );
 	Queue::process( 1 );
 	$p = Queue::paused();
 	T::same( array( 'outage', false, 1 ), array( $p['reason'], $p['manual'], $p['fails'] ), 'state' );
 	T::ok( abs( $p['until'] - time() - 300 ) < 3, '5 minutes' );
 	T::$options[ Queue::PAUSE ]['until'] = time() - 1;
-	T::$http = array( api_error( 503 ), api_error( 503 ), api_error( 503 ) );
+	T::$http = array( api_error( 503 ), api_error( 503 ) );
 	Queue::process( 1 );
 	T::ok( abs( Queue::paused()['until'] - time() - 600 ) < 3, '10 minutes' );
 	T::$options[ Queue::PAUSE ]['until'] = time() - 1;
@@ -398,13 +407,23 @@ $tests['outage backs off, retries and clears'] = static function () {
 	T::same( null, Queue::pause_state(), 'cleared' );
 	T::ok( ! isset( Store::get( $id )['payload']['attempts'] ), 'attempts removed' );
 };
-$tests['a page that always times out stops blocking the queue'] = static function () {
+$tests['a page that times out is not sent again by itself'] = static function () {
+	anthropic();
+	$id = queued( 1 );
+	T::$http = array( new WP_Error( 'http', 'timeout' ) );
+	T::ok( Queue::process( 1 )['paused'], 'queue pauses' );
+	T::same( array( 'failed', null ), array( row_status( $id ), Store::get( $id )['next_at'] ), 'a person decides' );
+	Queue::resume();
+	Queue::process( 1 );
+	T::same( 1, count( T::$requests ), 'one request' );
+};
+$tests['a page the service never takes stops blocking the queue'] = static function () {
 	anthropic();
 	$id = queued( 1 );
 	for ( $i = 0; $i < Queue::MAX_ATTEMPTS; $i++ ) {
 		T::same( 'queued', row_status( $id ), 'still queued before try ' . $i );
 		T::$options[ Queue::PAUSE ] = array();
-		T::$http = array( new WP_Error( 'http', 'timeout' ), new WP_Error( 'http', 'timeout' ), new WP_Error( 'http', 'timeout' ) );
+		T::$http = array( api_error( 503 ), api_error( 503 ) );
 		Queue::process( 1 );
 	}
 	T::same( 'failed', row_status( $id ), 'failed at last' );
@@ -428,12 +447,12 @@ $tests['daily limit leaves the row queued'] = static function () {
 	T::same( 'queued', row_status( $b ), 'still queued' );
 };
 $tests['background tick respects pause and lock'] = static function () {
-	anthropic( array( 'enabled' => true ) );
+	anthropic( array( 'enabled' => true, 'monthly_budget' => '1000' ) );
 	queued( 1 );
-	T::$transients[ Queue::LOCK ] = 1;
+	T::$options[ Gate::SLOT . '1' ] = 'x|' . ( time() + 100 ) . '|1|page|' . time() . '|2';
 	( new Queue() )->tick();
 	T::same( array(), T::$requests, 'locked' );
-	T::$transients = array();
+	unset( T::$options[ Gate::SLOT . '1' ] );
 	T::$options[ Queue::PAUSE ] = array( 'reason' => 'auth', 'manual' => true, 'message' => 'bad key' );
 	( new Queue() )->tick();
 	T::same( array(), T::$requests, 'paused' );
@@ -441,7 +460,7 @@ $tests['background tick respects pause and lock'] = static function () {
 	T::$http = array( claude( META ) );
 	( new Queue() )->tick();
 	T::same( 1, count( T::$requests ), 'runs' );
-	T::same( array(), T::$transients, 'lock released' );
+	T::same( array(), Gate::tasks(), 'lock released' );
 };
 $tests['service problems are recognised'] = static function () {
 	$kind = static function ( $http, $msg = '', $reason = '', $code = 'seo_suite_ai_api' ) {
@@ -1002,6 +1021,609 @@ $tests['the seller is who the site represents'] = static function () {
 	T::same( array( '@id' => SEO_Suite\Schema\Graph::person_id( 7 ) ), SEO_Suite\Schema\Graph::seller(), 'person' );
 	$set( 'person', 0 );
 	T::same( null, SEO_Suite\Schema\Graph::seller(), 'nobody chosen' );
+};
+
+/* 1.1.0 */
+
+$tests['help shows files as text, never as HTML'] = static function () {
+	$md   = static function ( $text ) {
+		return trim( SEO_Suite\Admin\Markdown::html( SEO_Suite\Admin\Markdown::blocks( $text ), array( Help::class, 'link' ) ) );
+	};
+	T::same( '<p>&lt;script&gt;x&lt;/script&gt; &amp; <strong>a</strong> <em>b</em> 2 * 3 * 4</p>', $md( '<script>x</script> & **a** *b* 2 * 3 * 4' ), 'escaped' );
+	T::same( '<p><code>&lt;b&gt; **x** [a](b.md) &amp;amp;</code></p>', $md( '`<b> **x** [a](b.md) &amp;`' ), 'code is literal' );
+	T::same( '<p>go</p>', $md( '[go](javascript:alert)' ), 'no script links' );
+	T::same( '<p>go</p>', $md( '[go](../../wp-config.php)' ), 'no files outside the list' );
+	T::same( '<p>&quot; onclick=&quot;x</p>', $md( '[" onclick="x](nowhere.md)' ), 'quotes' );
+	T::same( '<h3 id="64-links-screen">6.4 Links screen</h3>' . "\n" . '<h3 id="64-links-screen-1">6.4 Links screen</h3>', $md( "## 6.4 Links screen\n## 6.4 Links screen" ), 'anchors are unique' );
+	T::same( '<ol start="3"><li>a b</li><li>c</li></ol>' . "\n" . '<p>d</p>', $md( "3. a\n   b\n4. c\nd" ), 'list' );
+	T::same( true, false !== strpos( $md( "| A | B |\n|---|:-:|\n| `x\\|y` | |" ), '<tr><td><code>x|y</code></td><td></td></tr>' ), 'table with an escaped pipe and an empty cell' );
+	T::same( "<pre tabindex=\"0\"><code># a\n| b |</code></pre>", $md( "```php\n# a\n| b |\n```" ), 'fenced code' );
+};
+
+$tests['every help link and screen leads somewhere'] = static function () {
+	$ids = array();
+	foreach ( array_keys( Help::docs() ) as $key ) {
+		$html = Help::html( $key );
+		T::same( true, '' !== $html, $key . ' is there' );
+		T::same( 0, preg_match( '/Documentation index|\x02|<script/', $html ), $key . ' is clean' );
+		preg_match_all( '/ id="([^"]+)"/', $html, $m );
+		T::same( count( $m[1] ), count( array_unique( $m[1] ) ), $key . ' has no anchor twice' );
+		$ids[ $key ] = $m[1];
+	}
+	$bad = array();
+	foreach ( array_keys( $ids ) as $key ) {
+		preg_match_all( '/ href="([^"]+)"/', Help::html( $key ), $m );
+		foreach ( $m[1] as $href ) {
+			if ( 0 === strpos( $href, 'http' ) && false === strpos( $href, 'page=seo-suite-help' ) ) {
+				continue;
+			}
+			$at  = explode( '#', html_entity_decode( $href ) );
+			$doc = '' === $at[0] ? $key : ( preg_match( '/doc=([a-z-]+)/', $at[0], $d ) ? $d[1] : Help::HOME );
+			if ( ! isset( $ids[ $doc ] ) || ( isset( $at[1] ) && ! in_array( $at[1], $ids[ $doc ], true ) ) ) {
+				$bad[] = $key . ': ' . $href;
+			}
+		}
+		// A link that could not be resolved stays as text; none may be lost.
+		$raw = preg_replace( '/```.*?```|`[^`\n]*`/s', '', (string) file_get_contents( SEO_SUITE_DIR . Help::docs()[ $key ][0] ) );
+		$raw = preg_replace( '/^\[Documentation index\].*$/m', '', $raw );
+		T::same( preg_match_all( '/\]\([^)\s]+\)/', $raw ), preg_match_all( '/<a /', preg_replace( '#<code>.*?</code>#s', '', Help::html( $key ) ) ), $key . ' keeps its links' );
+	}
+	foreach ( Help::screens() as $page => $parts ) {
+		foreach ( $parts as $part => $target ) {
+			$at = explode( '#', $target );
+			if ( ! isset( $ids[ $at[0] ] ) || ( isset( $at[1] ) && ! in_array( $at[1], $ids[ $at[0] ], true ) ) ) {
+				$bad[] = $page . '/' . $part . ': ' . $target;
+			}
+		}
+	}
+	T::same( array(), $bad, 'targets' );
+};
+
+$tests['help respects roles'] = static function () {
+	T::same( 'settings#homepage', Help::for_screen( 'seo-suite-settings', 'homepage' ), 'section' );
+	T::same( 'settings#111-seo-suite--settings', Help::for_screen( 'seo-suite-settings', 'unknown' ), 'unknown section' );
+	T::same( 'redirects#62-404-log', Help::for_screen( 'seo-suite-redirects', '404' ), 'tab with a number' );
+	T::same( '', Help::for_screen( 'seo-suite-help' ), 'not on the help itself' );
+	T::same( '', Help::for_screen( 'edit' ), 'not elsewhere' );
+	T::same( true, isset( Help::visible()['developer'] ), 'administrators see the developer chapter' );
+	$cap = SEO_Suite\Admin\Menu::pages()['help'][2];
+	T::same( 'seo_manage_options', $cap, 'administrator' );
+
+	T::$user_can = array( 'seo_review_content' );
+	T::same( 'seo_review_content', SEO_Suite\Admin\Menu::pages()['help'][2], 'a reviewer may open it' );
+	T::same( false, isset( Help::visible()['developer'] ), 'no developer chapter' );
+	T::same( '', Help::link( '12-developer-reference.md#125-rest-api' ), 'no link to it' );
+	T::same( 0, count( array_filter( Help::search( 'rest' ), static function ( $hit ) { return false !== strpos( $hit['url'], 'doc=developer' ); } ) ), 'not in the search' );
+	T::same( 'troubleshooting', Help::neighbours( 'settings' )[1], 'skipped by next' );
+	T::same( 'content#104-content-list', Help::for_screen( 'seo-suite-ai-agent', 'settings' ), 'a reviewer is on the content list' );
+	T::same( 'content#104-content-list', Help::for_screen( 'seo-suite' ), 'also on the top menu' );
+
+	T::$user_can = array( 'seo_manage_redirects' );
+	T::same( 'redirects#61-redirects', Help::for_screen( 'seo-suite' ), 'redirects only' );
+};
+
+$tests['help search'] = static function () {
+	$hits = Help::search( '  404   LOG ' );
+	T::same( '6.2 404 log', $hits ? $hits[0]['heading'] : '', 'heading first' );
+	T::same( true, false !== strpos( $hits[0]['url'], 'doc=redirects#62-404-log' ), 'leads to the section' );
+	T::same( array(), Help::search( 'zzqqxx' ), 'nothing' );
+	T::same( array(), Help::search( '   ' ), 'empty' );
+	T::same( true, count( Help::search( 'the' ) ) <= Help::MAX_RESULTS, 'limited' );
+	T::same( 0, preg_match( '/\]\(|\*\*|`/', implode( '', array_column( Help::search( 'wp-config' ), 'snippet' ) ) ), 'snippets have no marks' );
+	T::same( 'a &lt;b&gt; <mark>C+</mark> d', Help::mark( 'a <b> C+ d', 'c+' ), 'marked and escaped' );
+	T::same( 'x&amp;y', Help::mark( 'x&y', '' ), 'nothing to mark' );
+	T::same( Help::MAX_QUERY, mb_strlen( Help::query( str_repeat( 'ü', 200 ) ) ), 'cut' );
+};
+
+/* Spending and execution limits -------------------------------------------------- */
+
+function ask( array $opts = array(), $kind = 'generate' ) {
+	return Client::ask( $kind, 1, 's', 'u', $opts );
+}
+function code( $r ) {
+	return is_wp_error( $r ) ? $r->get_error_code() : 'ok';
+}
+/** A log row from earlier today. */
+function spent( $cost, $mode = 'manual', $kind = 'generate', array $more = array() ) {
+	$GLOBALS['wpdb']->insert( 'wp_seo_ai_log', $more + array( 'kind' => $kind, 'object_id' => 0, 'ok' => 1, 'error' => '', 'cost' => $cost, 'mode' => $mode, 'task' => 'old', 'state' => 'done', 'searches' => 0, 'created_at' => gmdate( 'Y-m-d H:i:s' ) ) );
+}
+function logged() {
+	return array_values( $GLOBALS['wpdb']->rows['wp_seo_ai_log'] );
+}
+function slot_taken( $until ) {
+	T::$options[ Gate::SLOT . '1' ] = 'other|' . ( time() + $until ) . '|1|page|' . time() . '|2';
+}
+
+$tests['stop: nothing is sent, whoever asks'] = static function () {
+	anthropic( array( 'enabled' => true, 'monthly_budget' => '1000' ) );
+	$id = queued( 1 );
+	Gate::stop( true, 'costs' );
+	T::same( 'seo_suite_ai_stopped', code( ask() ), 'button' );
+	T::same( 'seo_suite_ai_stopped', code( ask( array(), 'test' ) ), 'connection test' );
+	T::same( 'seo_suite_ai_stopped', code( ( new Provider_Anthropic( 'k', 'claude-sonnet-5-5' ) )->complete( 's', 'u' ) ), 'provider used directly' );
+	T::ok( Queue::process( 5 )['paused'], 'queue by hand' );
+	( new Queue() )->tick();
+	T::same( 0, Batch::submit(), 'batch' );
+	T::same( array( array(), 'queued', array() ), array( T::$requests, row_status( $id ), logged() ), 'nothing sent, page still waits, nothing booked' );
+	T::same( array( 1, 'costs' ), array( Gate::stopped()['by'], Gate::stopped()['why'] ), 'who and why' );
+	Settings::update( array( 'enabled' => true, 'monthly_budget' => '50' ) );
+	T::ok( Gate::stopped(), 'saving the settings does not start it again' );
+	Queue::resume();
+	T::ok( Gate::stopped(), 'nor does resuming the queue' );
+	Gate::stop( false );
+	T::$http = array( claude( META ) );
+	T::same( 1, Queue::process( 1 )['done'], 'works again' );
+};
+$tests['stop pressed while a request runs: no second attempt'] = static function () {
+	anthropic();
+	$GLOBALS['during'] = static function () { Gate::stop( true ); };
+	T::$http = array( api_error( 529 ) );
+	ask();
+	T::same( 1, count( T::$requests ), 'not sent again' );
+	Gate::stop( false );
+	T::$http = array( claude( '{"a"', 'max_tokens' ) );
+	T::same( 'seo_suite_ai_truncated', code( ask( array( 'json' => true ) ) ), 'no bigger second try' );
+	Gate::stop( false );
+	T::$http = array( claude( 'no json' ) );
+	T::same( 'seo_suite_ai_json', code( ask( array( 'json' => true ) ) ), 'no repair' );
+	Gate::stop( false );
+	queued( 1 );
+	$b = queued( 2 );
+	T::$http = array( claude( META ) );
+	$out = Queue::process( 5 );
+	T::same( array( 1, true, 'queued' ), array( $out['done'], $out['paused'], row_status( $b ) ), 'the queue ends after the page in work' );
+};
+$tests['stop pressed while a request runs: no other provider is asked'] = static function () {
+	anthropic( array( 'fallback_provider' => 'openai' ) );
+	Secrets::set( 'openai', 'sk-test-key-1234567890abcdef' );
+	$GLOBALS['during'] = static function () { Gate::stop( true ); };
+	T::$http = array( api_error( 401 ) );
+	T::same( 'seo_suite_ai_api', code( ask() ), 'the first answer stays' );
+	T::same( 1, count( T::$requests ), 'one request' );
+};
+$tests['pause by a person is only lifted by a person'] = static function () {
+	anthropic( array( 'enabled' => true, 'monthly_budget' => '1000' ) );
+	$id = queued( 1 );
+	Gate::hold( true );
+	Queue::pause( array( 'reason' => 'outage', 'manual' => false ), new WP_Error( 'x', 'down' ) );
+	Queue::resume();
+	Settings::update( array( 'enabled' => true ) );
+	T::same( 'held', Queue::paused()['reason'], 'still paused' );
+	( new Queue() )->tick();
+	T::ok( Queue::process( 1 )['paused'], 'also for the button that runs the queue' );
+	Budget::$mode = 'scan';
+	T::same( 'seo_suite_ai_paused', code( ask() ), 'background work' );
+	Budget::$mode = 'manual';
+	T::same( 'queued', row_status( $id ), 'waits' );
+	T::$http = array( claude( '{}' ) );
+	T::same( 'ok', code( ask() ), 'a person may still ask' );
+	Gate::hold( false );
+	T::same( null, Queue::paused(), 'lifted' );
+};
+$tests['waiting pages can be cancelled'] = static function () {
+	anthropic();
+	$a = queued( 1 );
+	$b = queued( 2 );
+	$c = queued( 3 );
+	Store::claim( $a );
+	Store::update( $c, array( 'status' => 'failed', 'next_at' => gmdate( 'Y-m-d H:i:s', time() + 60 ) ) );
+	T::same( 2, Store::cancel_queued( 'Cancelled.' ), 'waiting and to be tried again' );
+	T::same( array( 'running', 'cancelled', 'cancelled' ), array( row_status( $a ), row_status( $b ), row_status( $c ) ), 'states' );
+	T::same( null, Store::get( $c )['next_at'], 'no later try' );
+	T::same( 0, Queue::process( 5 )['done'], 'nothing sent' );
+};
+$tests['one task at a time for the whole site'] = static function () {
+	anthropic( array( 'enabled' => true, 'monthly_budget' => '1000' ) );
+	$id = queued( 1 );
+	T::same( 1, Settings::defaults()['max_tasks'], 'default' );
+	slot_taken( 60 );
+	T::same( 'seo_suite_ai_busy', code( ask() ), 'button' );
+	T::same( 'seo_suite_ai_busy', code( ( new Provider_Anthropic( 'k', 'claude-sonnet-5-5' ) )->complete( 's', 'u' ) ), 'provider used directly' );
+	T::ok( Queue::process( 1 )['busy'], 'queue' );
+	T::same( 'queued', row_status( $id ), 'page not touched' );
+	T::same( 'page', Gate::tasks()[0]['label'], 'shown on the screen' );
+	T::same( array( array(), array() ), array( T::$requests, logged() ), 'nothing sent or booked' );
+	T::same( array( 1, 3 ), array_map( static function ( $n ) { T::settings( array( 'max_tasks' => $n ) ); return Gate::slots(); }, array( 0, 99 ) ), 'at least 1, at most 3' );
+	T::ok( true === Gate::acquire( 'a' ) && isset( T::$options[ Gate::SLOT . '2' ] ), 'a second place only when allowed' );
+	Gate::release();
+	T::ok( ! isset( T::$options[ Gate::SLOT . '2' ] ) && isset( T::$options[ Gate::SLOT . '1' ] ), 'only the own place is given back' );
+};
+$tests['a dead task gives its place back, a live one keeps it'] = static function () {
+	anthropic();
+	slot_taken( -1 );
+	T::ok( true === Gate::acquire( 'a' ), 'expired place taken over' );
+	T::ok( true === Gate::acquire( 'b' ), 'nested' );
+	Gate::release();
+	T::ok( Gate::inside() && isset( T::$options[ Gate::SLOT . '1' ] ), 'inner release keeps it' );
+	$alive = 0;
+	Gate::$alive = static function () use ( &$alive ) { $alive++; };
+	T::ok( true === Gate::beat( 120 ), 'sign of life' );
+	T::ok( (int) explode( '|', T::$options[ Gate::SLOT . '1' ] )[1] >= time() + 239, 'longer than the request may take' );
+	T::same( 1, $alive, 'the page in work is marked too' );
+	slot_taken( 60 ); // Another process took it over.
+	T::same( 'seo_suite_ai_busy', code( Gate::beat() ), 'lost' );
+	T::same( 'seo_suite_ai_busy', code( ask() ), 'and nothing more is sent' );
+	Gate::leave();
+	T::ok( isset( T::$options[ Gate::SLOT . '1' ] ), 'the other process keeps its place' );
+};
+$tests['the place is free again after an error'] = static function () {
+	anthropic();
+	T::$http = array( api_error( 401 ) );
+	ask();
+	T::ok( ! isset( T::$options[ Gate::SLOT . '1' ] ), 'error answer' );
+	T::$http = array(); // The fake service throws.
+	try {
+		ask();
+	} catch ( Exception $e ) {
+		T::ok( ! Gate::inside() && ! isset( T::$options[ Gate::SLOT . '1' ] ), 'exception' );
+	}
+	T::same( 2, count( T::$requests ), 'both were tried' );
+	T::$requests = array_slice( T::$requests, 0, 1 );
+	T::same( 'open', logged()[1]['state'], 'a crash keeps the reserved amount' );
+	T::ok( logged()[1]['cost'] > 0.05, 'in full' );
+};
+$tests['double clicks are refused'] = static function () {
+	anthropic();
+	T::$filters['seo_suite_ai_cooldown'] = array();
+	T::$http = array( claude( '{}' ), claude( '{}' ) );
+	T::same( 'ok', code( ask() ), 'first' );
+	Gate::forget(); // The next page view.
+	T::same( 'seo_suite_ai_busy', code( ask() ), 'second' );
+	T::$transients['seo_suite_ai_cool_1'] = time() - Gate::COOLDOWN;
+	T::same( 'ok', code( ask() ), 'later' );
+	T::same( 1, count( array_filter( logged(), static function ( $r ) { return 2 === (int) $r['id']; } ) ), 'refused ones are not counted' );
+	T::same( 2, count( logged() ), 'two requests' );
+};
+$tests['cost is reserved before sending and replaced afterwards'] = static function () {
+	anthropic( array( 'daily_budget' => '1', 'monthly_budget' => '10', 'task_budget' => '0.25' ) );
+	$seen = null;
+	$GLOBALS['during'] = static function () use ( &$seen ) { $seen = logged()[0]; };
+	T::$http = array( claude( '{}' ) );
+	ask();
+	T::same( 'open', $seen['state'], 'booked first' );
+	T::ok( $seen['cost'] > 0.1 && $seen['cost'] < 0.11, 'the most it may cost' );
+	$r = logged()[0];
+	T::same( array( 'done', 10, 5, 1 ), array( $r['state'], $r['tokens_in'], $r['tokens_out'], $r['ok'] ), 'settled' );
+	T::ok( abs( $r['cost'] - 0.00007 ) < 1e-9, 'real cost' );
+	T::ok( abs( Budget::day()['cost'] - 0.00007 ) < 1e-9 && 0.0 === Budget::day()['open'], 'total' );
+};
+$tests['an exhausted or too small budget sends nothing'] = static function () {
+	foreach ( array( 'daily_budget', 'monthly_budget' ) as $k ) {
+		T::reset();
+		anthropic( array( $k => '1' ) );
+		spent( 0.95 );
+		T::same( 'seo_suite_ai_limit', code( ask() ), $k . ': no room' );
+		T::same( 1, count( logged() ), $k . ': booking taken back' );
+		spent( 0.05 );
+		T::same( 'seo_suite_ai_limit', code( ask() ), $k . ': used up' );
+		$id = queued( 1 );
+		T::ok( Queue::process( 1 )['limit'], $k . ': queue' );
+		T::same( array( 'queued', array() ), array( row_status( $id ), T::$requests ), $k . ': nothing sent' );
+	}
+	T::reset();
+	anthropic( array( 'daily_budget' => '1' ) );
+	spent( 5, 'manual', 'generate', array( 'created_at' => gmdate( 'Y-m-d H:i:s', time() - 2 * DAY_IN_SECONDS ) ) );
+	T::$http = array( claude( '{}' ) );
+	T::same( 'ok', code( ask() ), 'yesterday does not count for today' );
+};
+$tests['two processes cannot both use the last of the budget'] = static function () {
+	anthropic( array( 'daily_budget' => '0.15', 'max_tasks' => 2 ) );
+	$second = null;
+	$GLOBALS['during'] = static function () use ( &$second ) {
+		$GLOBALS['during'] = null;
+		Gate::forget(); // Another process.
+		$second = ask();
+	};
+	T::$http = array( claude( '{}' ) );
+	ask();
+	T::same( 'seo_suite_ai_limit', code( $second ), 'the first reservation counts' );
+	T::same( 1, count( T::$requests ), 'one request' );
+};
+$tests['limit per task covers all requests of the task'] = static function () {
+	anthropic( array( 'task_budget' => '0.05' ) );
+	T::same( 'seo_suite_ai_task', code( ask() ), 'one request too expensive' );
+	$id = queued( 1 );
+	Queue::process( 1 );
+	T::same( array( 'failed', null ), array( row_status( $id ), Store::get( $id )['next_at'] ), 'not tried again by itself' );
+	T::same( array(), T::$requests, 'nothing sent' );
+	anthropic( array( 'task_budget' => '0.15' ) );
+	T::$http = array( claude( '{"a"', 'max_tokens' ) );
+	$c = T::$http[0];
+	$c[1]['usage']['output_tokens'] = 9000;
+	T::$http = array( $c );
+	T::same( 'seo_suite_ai_truncated', code( ask( array( 'json' => true ) ) ), 'no room for a second try' );
+	T::same( 1, count( T::$requests ), 'one request' );
+};
+$tests['background work stops at 80 percent, with one warning'] = static function () {
+	anthropic( array( 'daily_budget' => '1' ) );
+	spent( 0.75 );
+	Budget::$mode = 'scan';
+	T::same( 'seo_suite_ai_limit', code( ask() ), 'background' );
+	T::same( array(), Budget::warnings(), 'no warning yet' );
+	Budget::$mode = 'manual';
+	T::$http = array( claude( '{}' ) );
+	T::same( 'ok', code( ask() ), 'a person may use the rest' );
+	spent( 0.1 );
+	T::same( array( 'day', false ), array( Budget::warnings()[0]['what'], Budget::warnings()[0]['full'] ), 'warning' );
+	T::same( gmdate( 'Y-m-d' ), T::$options['seo_suite_ai_warned_day'], 'told once' );
+	spent( 0.2 );
+	T::ok( Budget::warnings()[0]['full'], 'full' );
+	T::reset();
+	anthropic( array( 'daily_limit' => 10 ) );
+	for ( $i = 0; $i < 8; $i++ ) {
+		spent( 0 );
+	}
+	Budget::$mode = 'publish';
+	T::same( 'seo_suite_ai_limit', code( ask() ), 'requests too' );
+};
+$tests['unknown prices are refused when money is limited'] = static function () {
+	anthropic( array( 'daily_budget' => '1', 'anthropic_model' => 'claude-something-9' ) );
+	T::same( 'seo_suite_ai_limit', code( ask() ), 'unknown model' );
+	T::same( array(), T::$requests, 'nothing sent' );
+	anthropic( array( 'daily_budget' => '1', 'anthropic_model' => 'claude-something-9', 'ai_prices' => 'claude-something-9 1 2' ) );
+	T::$http = array( claude( '{}' ) );
+	T::same( 'ok', code( ask() ), 'price entered' );
+	T::settings( array( 'provider' => 'openai', 'openai_model' => 'gpt-5-mini', 'daily_budget' => '1', 'ai_prices' => 'gpt-5-mini 1 2' ) );
+	Secrets::set( 'openai', 'sk-test-key-1234567890abcdef' );
+	T::same( 'seo_suite_ai_limit', code( ask( array( 'web_search' => true ) ) ), 'search fee not known' );
+	T::same( 1, count( T::$requests ), 'not sent' );
+	T::settings( array( 'provider' => 'anthropic', 'fallback_provider' => 'openai', 'daily_budget' => '1' ) );
+	T::$http = array( api_error( 401 ) );
+	T::same( 'seo_suite_ai_api', code( ask() ), 'a fallback without a price is not asked' );
+	T::same( 2, count( T::$requests ), 'one request' );
+};
+$tests['web searches are capped, reserved and charged'] = static function () {
+	anthropic( array( 'use_web_search' => true, 'daily_budget' => '5' ) );
+	$c = claude( '{}' );
+	$c[1]['usage'] += array( 'cache_read_input_tokens' => 90, 'server_tool_use' => array( 'web_search_requests' => 2 ) );
+	$seen = 0;
+	$GLOBALS['during'] = static function () use ( &$seen ) { $seen = logged()[0]['cost']; };
+	T::$http = array( $c );
+	ask( array( 'web_search' => true, 'max_searches' => 3 ) );
+	T::same( 3, T::$requests[0]['body']['tools'][0]['max_uses'], 'maximum sent' );
+	T::ok( $seen > 0.23, 'search fees and what the searches add are reserved' );
+	$r = logged()[0];
+	T::same( array( 2, 100 ), array( $r['searches'], $r['tokens_in'] ), 'counted' );
+	T::ok( abs( $r['cost'] - ( 0.02 + 0.0002 + 0.00005 ) ) < 1e-9, 'charged' );
+	$GLOBALS['during'] = null;
+	anthropic( array( 'use_web_search' => true, 'task_budget' => '0.25' ) );
+	T::$http = array( claude( '{}' ) );
+	ask( array( 'web_search' => true, 'max_searches' => 5 ) );
+	T::ok( T::$requests[1]['body']['tools'][0]['max_uses'] < 5, 'fewer searches instead of more money' );
+	T::settings( array( 'provider' => 'gemini' ) );
+	T::ok( ! Settings::supports( 'web' ) && ! ( new Provider_Gemini( 'k', 'm' ) )->supports( 'web' ), 'a service without a maximum is off' );
+	T::settings( array( 'provider' => 'gemini', 'web_uncapped' => true ) );
+	T::ok( Settings::supports( 'web' ), 'unless the owner accepts that' );
+	T::settings( array( 'provider' => 'openai' ) );
+	T::$http = array( array( 200, array( 'status' => 'completed', 'output' => array( array( 'type' => 'web_search_call' ), array( 'type' => 'message', 'content' => array( array( 'type' => 'output_text', 'text' => 'x' ) ) ) ) ) ) );
+	$p = new Provider_Openai( 'k', 'gpt-5-mini' );
+	$p->complete( 's', 'u', array( 'web_search' => true, 'max_searches' => 2 ) );
+	T::same( array( 2, 1 ), array( T::$requests[2]['body']['max_tool_calls'], $p->searches ), 'openai' );
+};
+$tests['too long requests are not sent'] = static function () {
+	anthropic();
+	T::same( 'seo_suite_ai_toolong', code( Client::ask( 'generate', 1, 's', str_repeat( 'x', Budget::MAX_PROMPT + 1 ) ) ), 'whole request' );
+	T::same( array( array(), array() ), array( T::$requests, logged() ), 'nothing sent or booked' );
+	T::ok( Budget::tokens( str_repeat( 'word ', 300 ) ) >= 300 && Budget::tokens( str_repeat( 'ক', 100 ) ) >= 150, 'rather too many tokens' );
+};
+$tests['nothing is sent when the log cannot be written'] = static function () {
+	anthropic();
+	$GLOBALS['wpdb']->broken = true;
+	T::same( 'seo_suite_ai_limit', code( ask() ), 'refused' );
+	T::same( array(), T::$requests, 'nothing sent' );
+};
+$tests['every attempt counts, and only safe ones are repeated'] = static function () {
+	anthropic( array( 'daily_limit' => 1 ) );
+	T::$http = array( api_error( 529 ) );
+	$e = ask();
+	T::same( 529, $e->get_error_data()['http_code'], 'the second attempt is over the limit' );
+	T::same( 1, Store::usage_today(), 'the failed one counted' );
+	T::reset();
+	anthropic( array( 'daily_budget' => '1' ) );
+	T::$http = array( new WP_Error( 'http', 'cURL error 28: Operation timed out' ) );
+	$e = ask();
+	T::ok( Gate::unsure( $e ), 'timeout: the service may have worked' );
+	T::same( 'unsure', logged()[0]['state'], 'state' );
+	T::ok( logged()[0]['cost'] > 0.1 && Budget::day()['unsure'] > 0.1, 'reserved amount stays' );
+	T::$http = array( api_error( 500 ) );
+	T::ok( Gate::unsure( ask() ), 'server error too' );
+	T::$http = array( new WP_Error( 'http', 'cURL error 7: Failed to connect' ) );
+	T::ok( ! Gate::unsure( ask() ), 'never arrived' );
+	T::$http = array( api_error( 400 ) );
+	ask();
+	T::same( array( 'unsure', 'unsure', 'free', 'free' ), array_column( logged(), 'state' ), 'states' );
+	T::same( array( 0, 0 ), array( logged()[2]['cost'], logged()[3]['cost'] ), 'free ones cost nothing' );
+	T::same( 4, count( T::$requests ), 'none was repeated' );
+};
+$tests['an answer without token numbers keeps the reserved cost'] = static function () {
+	anthropic( array( 'daily_budget' => '1' ) );
+	$c = claude( '{}' );
+	unset( $c[1]['usage'] );
+	T::$http = array( $c );
+	ask();
+	T::same( 'unsure', logged()[0]['state'], 'state' );
+	T::ok( logged()[0]['cost'] > 0.1, 'amount' );
+};
+$tests['after a timeout no other provider is asked'] = static function () {
+	anthropic( array( 'fallback_provider' => 'openai' ) );
+	Secrets::set( 'openai', 'sk-test-key-1234567890abcdef' );
+	T::$http = array( new WP_Error( 'http', 'timeout' ) );
+	T::same( 'seo_suite_ai_http', code( ask() ), 'error' );
+	T::same( 1, count( T::$requests ), 'one request' );
+};
+$tests['a page whose answer got lost in a crash is not sent again'] = static function () {
+	anthropic();
+	$id = queued( 1 );
+	Store::claim( $id );
+	$GLOBALS['wpdb']->rows['wp_seo_ai_proposals'][ $id ]['updated_at'] = gmdate( 'Y-m-d H:i:s', time() - Store::STALE_AFTER - 5 );
+	spent( 0.12, 'manual', 'generate', array( 'task' => 'row-' . $id, 'state' => 'open' ) );
+	T::same( 1, Queue::process( 1 )['failed'], 'failed' );
+	T::same( array( 'failed', null, 'unsure' ), array( row_status( $id ), Store::get( $id )['next_at'], logged()[0]['state'] ), 'a person decides' );
+	T::same( array(), T::$requests, 'nothing sent' );
+};
+$tests['connection tests are counted and limited'] = static function () {
+	anthropic();
+	for ( $i = 0; $i < Budget::TESTS - 1; $i++ ) {
+		spent( 0, 'manual', 'test' );
+	}
+	T::$http = array( claude( 'ok' ) );
+	T::same( 'ok', code( ask( array(), 'test' ) ), 'last one' );
+	T::same( 'seo_suite_ai_limit', code( ask( array(), 'test' ) ), 'no more' );
+	T::same( 0, Store::usage_today(), 'not taken from the daily requests' );
+	T::reset();
+	anthropic();
+	T::$http = array( api_error( 529 ) );
+	ask( array( 'retries' => 0 ), 'test' );
+	T::same( 'test', logged()[0]['kind'], 'failed tests count too' );
+};
+$tests['the daily number of requests cannot be unlimited'] = static function () {
+	T::settings( array( 'daily_limit' => 0 ) );
+	T::same( 20, Budget::daily_limit(), '0 = 20' );
+	T::settings( array( 'daily_limit' => 7 ) );
+	T::same( 7, Budget::daily_limit(), 'own number' );
+};
+$tests['safe presets, and no automation without a budget'] = static function () {
+	$fresh = static function ( array $s = array() ) {
+		T::settings( array() );
+		T::$options['seo_suite_ai'] = $s;
+		$p = new ReflectionProperty( 'SEO_Suite\AI\Settings', 'cache' );
+		PHP_VERSION_ID < 80100 && $p->setAccessible( true );
+		$p->setValue( null, null );
+	};
+	$fresh();
+	$s = Settings::all();
+	T::same( array( '1', '10', '0.25', 20, 1 ), array( $s['daily_budget'], $s['monthly_budget'], $s['task_budget'], $s['daily_limit'], $s['max_tasks'] ), 'amounts' );
+	T::same( array( false, false, false, false, false, 0 ), array( $s['enabled'], $s['auto_on_publish'], $s['auto_scan'], $s['visibility_weekly'], $s['report_ai'], $s['analyse_per_day'] ), 'automation off' );
+	T::ok( ! Settings::budget_confirmed() && Budget::priced(), 'presets limit, but do not confirm' );
+	T::same( array( '', '' ), array( Settings::form()['daily_budget'], Settings::form()['monthly_budget'] ), 'the form asks for an amount' );
+	T::ok( Settings::lacks_budget( array( 'enabled' => true ) ), 'refused' );
+	T::ok( Settings::lacks_budget( array( 'report_ai' => true, 'daily_budget' => '0' ) ), 'refused with 0' );
+	T::ok( ! Settings::lacks_budget( array( 'enabled' => true, 'daily_budget' => '2' ) ), 'with a budget' );
+	Settings::update( array( 'enabled' => true, 'daily_budget' => '', 'monthly_budget' => '' ) );
+	T::same( array( false, '1', '10' ), array( Settings::get( 'enabled' ), Settings::get( 'daily_budget' ), Settings::get( 'monthly_budget' ) ), 'stays off and limited' );
+	Settings::update( array( 'enabled' => true, 'daily_budget' => '2,50', 'monthly_budget' => '' ) );
+	T::ok( true === Settings::automatic() && '2.5' === Settings::get( 'daily_budget' ), 'on' );
+	Settings::update( array( 'daily_budget' => '', 'monthly_budget' => '' ) );
+	T::ok( ! Settings::automatic() && ! Settings::get( 'enabled' ), 'without a budget automation ends' );
+	$fresh( array( 'enabled' => true, 'report_ai' => true, 'analyse_per_day' => 5 ) );
+	T::same( array( false, false, 0 ), array( Settings::automatic(), Settings::automatic( 'report_ai' ), Settings::automatic( 'analyse_per_day' ) ), 'older site without a budget: off until one is entered' );
+	Secrets::set( 'anthropic', 'sk-test-key-1234567890abcdef' );
+	queued( 1 );
+	( new Queue() )->tick();
+	T::same( array(), T::$requests, 'nothing sent' );
+	$fresh( array( 'enabled' => true, 'monthly_budget' => '30' ) );
+	T::same( array( true, '30', '1' ), array( Settings::automatic(), Settings::get( 'monthly_budget' ), Settings::get( 'daily_budget' ) ), 'older site with a budget: goes on, with the new daily limit' );
+};
+$tests['an estimate names the most it may cost'] = static function () {
+	anthropic( array( 'daily_budget' => '1', 'monthly_budget' => '10', 'task_budget' => '0.25' ) );
+	T::same( array( 0.5, null ), array( Budget::estimate( 2 )['max'], Budget::estimate( 2 )['high'] ), 'two pages; no guess without past pages' );
+	spent( 0.4 );
+	T::same( 0.6, Budget::estimate( 50 )['max'], 'what is left today' );
+	anthropic();
+	T::same( null, Budget::estimate( 2 )['max'], 'no limits: not known' );
+};
+$tests['batch: cost is reserved at half price, results settle it'] = static function () {
+	anthropic( array( 'enabled' => true, 'batch_api' => true, 'daily_budget' => '5', 'monthly_budget' => '50', 'budget_set' => true ) );
+	T::post( 1 );
+	T::post( 2 );
+	$a = Store::insert( 1, 'queued', 'scan' );
+	$b = Store::insert( 2, 'queued', 'scan' );
+	T::$http = array( array( 200, array( 'id' => 'msgbatch_1' ) ) );
+	T::same( 2, Batch::submit(), 'sent' );
+	T::same( 2, count( T::$requests[0]['body']['requests'] ), 'in one request' );
+	T::same( array( 'open', 'open' ), array_column( logged(), 'state' ), 'both booked' );
+	T::ok( logged()[0]['cost'] > 0.05 && logged()[0]['cost'] < 0.075, 'half price' );
+	T::same( 0, Batch::submit(), 'one batch at a time' );
+	$msg = claude( META )[1] + array( 'model' => 'claude-sonnet-5-5' );
+	T::$http = array(
+		array( 200, array( 'processing_status' => 'ended', 'results_url' => 'https://api.anthropic.com/v1/r' ) ),
+		array( 200, json_encode( array( 'custom_id' => 'row-' . $a, 'result' => array( 'type' => 'succeeded', 'message' => $msg ) ) ) . "\n" . json_encode( array( 'custom_id' => 'row-' . $b, 'result' => array( 'type' => 'expired' ) ) ) ),
+	);
+	T::same( 'done', Batch::poll(), 'results' );
+	T::same( array( 'pending', 'queued' ), array( row_status( $a ), row_status( $b ) ), 'pages' );
+	T::same( array( 'done', 'free' ), array_column( logged(), 'state' ), 'settled' );
+	T::ok( abs( logged()[0]['cost'] - 0.000035 ) < 1e-9, 'half price' );
+};
+$tests['batch: what does not fit the budget is not sent'] = static function () {
+	anthropic( array( 'enabled' => true, 'batch_api' => true, 'daily_budget' => '0.12', 'budget_set' => true ) );
+	T::post( 1 );
+	T::post( 2 );
+	$a = Store::insert( 1, 'queued', 'scan' );
+	$b = Store::insert( 2, 'queued', 'scan' );
+	Budget::$mode = 'scan';
+	T::$http = array( array( 200, array( 'id' => 'msgbatch_1' ) ) );
+	T::same( 1, Batch::submit(), 'one of two' );
+	T::same( array( 'running', 'queued' ), array( row_status( $a ), row_status( $b ) ), 'states' );
+};
+$tests['batch: an unclear outcome waits for a person'] = static function () {
+	foreach ( array( array( new WP_Error( 'http', 'timeout' ), 'failed', 'unsure' ), array( api_error( 529 ), 'queued', 'free' ) ) as $case ) {
+		T::reset();
+		anthropic( array( 'enabled' => true, 'batch_api' => true, 'daily_budget' => '5', 'budget_set' => true ) );
+		T::post( 1 );
+		$a = Store::insert( 1, 'queued', 'scan' );
+		T::$http = array( $case[0] );
+		T::same( 0, Batch::submit(), $case[1] . ': nothing open' );
+		T::same( array( $case[1], $case[2] ), array( row_status( $a ), logged()[0]['state'] ), $case[1] );
+		T::ok( Queue::paused(), $case[1] . ': paused' );
+		T::same( 1, count( T::$requests ), $case[1] . ': one request' );
+	}
+	T::reset();
+	anthropic( array( 'enabled' => true, 'batch_api' => true, 'daily_budget' => '5', 'budget_set' => true ) );
+	T::post( 1 );
+	$a = Store::insert( 1, 'queued', 'scan' );
+	T::$http = array( array( 200, array( 'id' => 'msgbatch_1' ) ) );
+	Batch::submit();
+	T::$options[ Batch::OPTION ]['created'] = time() - 27 * HOUR_IN_SECONDS;
+	T::$http = array( array( 200, array( 'processing_status' => 'in_progress' ) ) );
+	Batch::poll();
+	T::same( array( 'failed', 'unsure', null ), array( row_status( $a ), logged()[0]['state'], Batch::open() ), 'no result after a day: not sent again' );
+};
+$tests['batch: can be cancelled, also while everything is stopped'] = static function () {
+	anthropic( array( 'enabled' => true, 'batch_api' => true, 'daily_budget' => '5', 'budget_set' => true ) );
+	T::post( 1 );
+	$a = Store::insert( 1, 'queued', 'scan' );
+	T::$http = array( array( 200, array( 'id' => 'msgbatch_1' ) ) );
+	Batch::submit();
+	Gate::stop( true );
+	T::$http = array( array( 200, array() ) );
+	T::same( true, Batch::cancel(), 'asked' );
+	T::ok( '/msgbatch_1/cancel' === substr( T::$requests[1]['url'], -18 ), 'address' );
+	T::$http = array(
+		array( 200, array( 'processing_status' => 'ended', 'results_url' => 'https://api.anthropic.com/v1/r' ) ),
+		array( 200, json_encode( array( 'custom_id' => 'row-' . $a, 'result' => array( 'type' => 'canceled' ) ) ) ),
+	);
+	Batch::poll();
+	T::same( array( 'cancelled', 'free', 0 ), array( row_status( $a ), logged()[0]['state'], logged()[0]['cost'] ), 'cancelled, not charged' );
+};
+$tests['keyword service: reserved, real cost kept, stopped with the rest'] = static function () {
+	anthropic( array( 'daily_budget' => '1' ) );
+	Secrets::set( 'dataforseo', 'login:password1' );
+	$m = new ReflectionMethod( Keyword_Data::class, 'call' );
+	PHP_VERSION_ID < 80100 && $m->setAccessible( true );
+	T::$http = array( array( 200, array( 'cost' => 0.05, 'tasks' => array( array( 'status_code' => 20000, 'result' => array( array() ) ) ) ) ) );
+	$m->invoke( null, 'https://x', array() );
+	T::same( array( 'keyword', 'done', 0.05 ), array( logged()[0]['kind'], logged()[0]['state'], logged()[0]['cost'] ), 'real cost' );
+	T::same( 0, Store::usage_today(), 'not an AI request' );
+	T::$http = array( new WP_Error( 'http', 'timeout' ) );
+	$m->invoke( null, 'https://x', array() );
+	T::same( array( 'unsure', 0.1 ), array( logged()[1]['state'], logged()[1]['cost'] ), 'no answer' );
+	spent( 0.8 );
+	T::same( 'seo_suite_ai_limit', code( $m->invoke( null, 'https://x', array() ) ), 'budget' );
+	Gate::stop( true );
+	T::same( 'seo_suite_ai_stopped', code( $m->invoke( null, 'https://x', array() ) ), 'stop' );
+	T::same( 2, count( T::$requests ), 'nothing more sent' );
+};
+$tests['no request leaves the plugin around the gate'] = static function () {
+	$ok   = array( 'class-provider.php', 'class-keyword-data.php' );
+	$hits = array();
+	$it   = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( SEO_SUITE_DIR . 'includes', FilesystemIterator::SKIP_DOTS ) );
+	foreach ( $it as $f ) {
+		$s = file_get_contents( $f );
+		if ( preg_match( '/api\.(anthropic|openai|deepseek|mistral|x)\.(com|ai)|generativelanguage\.googleapis|openrouter\.ai\/api|api\.dataforseo/', $s ) && preg_match( '/wp_(safe_)?remote_(post|request)\(/', $s ) && ! in_array( $f->getFilename(), $ok, true ) ) {
+			$hits[] = $f->getFilename();
+		}
+	}
+	T::same( array(), $hits, 'files' );
 };
 
 foreach ( $tests as $name => $test ) {
