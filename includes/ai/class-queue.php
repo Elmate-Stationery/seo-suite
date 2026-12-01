@@ -262,6 +262,11 @@ final class Queue {
 		}
 		try {
 			$result = self::process( (int) Settings::get( 'batch_size' ) );
+			if ( ! $result['limit'] && ! $result['paused'] && Batch::on() ) {
+				Budget::$mode = 'scan';
+				Batch::submit();
+				Budget::$mode = 'manual';
+			}
 			if ( 0 === $result['remaining'] && ! $result['limit'] && ! $result['paused'] && Settings::get( 'auto_scan' ) ) {
 				$done = (int) get_option( 'seo_suite_ai_scan_done', 0 );
 				if ( 0 === $done || time() - $done > WEEK_IN_SECONDS ) {
@@ -281,6 +286,7 @@ final class Queue {
 	public static function process( $limit ) {
 		$out = array( 'done' => 0, 'failed' => 0, 'remaining' => 0, 'limit' => false, 'paused' => false, 'error' => '' );
 		$limit = max( 1, (int) $limit );
+		Batch::keep();
 		$stop  = self::paused();
 		$rows  = $stop ? array() : Store::next_queued( $limit + 5 );
 		foreach ( $rows as $row ) {
@@ -314,6 +320,11 @@ final class Queue {
 		}
 		$counts          = Store::counts();
 		$out['remaining'] = ( isset( $counts['queued'] ) ? $counts['queued'] : 0 ) + ( isset( $counts['running'] ) ? $counts['running'] : 0 );
+		$open             = Batch::open();
+		if ( $open || Batch::on() ) { // Those are not waiting for this worker.
+			$out['batch']     = $open ? count( $open['rows'] ) : 0;
+			$out['remaining'] = max( 0, $out['remaining'] - $out['batch'] - ( Batch::on() ? Store::batch_waiting() : 0 ) );
+		}
 		return $out;
 	}
 
@@ -326,6 +337,15 @@ final class Queue {
 
 	/** @return string ok|failed|skipped|limit|paused|busy */
 	private static function run_row( array $row ) {
+		$ctx = self::ready( $row );
+		if ( ! is_array( $ctx ) ) {
+			return $ctx;
+		}
+		return self::finish( $row, $ctx, 'term' === $row['object_type'] ? Term_Agent::generate( $row['object_id'], $ctx['args'] ) : Optimizer::generate( $row['object_id'], $ctx['args'] ) );
+	}
+
+	/** Take a row and see whether it may be handled. @return array|string Context, or what happened instead. */
+	public static function ready( array $row ) {
 		$id      = $row['id'];
 		$post_id = $row['object_id'];
 		$type    = 'term' === $row['object_type'] ? 'term' : 'post';
@@ -357,9 +377,6 @@ final class Queue {
 			return 'skipped';
 		}
 
-		$tries = isset( $row['payload']['attempts'] ) ? (int) $row['payload']['attempts'] : 0;
-		unset( $row['payload']['attempts'] );
-
 		// "Only fill empty fields" also holds for pages a person sent.
 		$args = array( 'all' => $manual && 'empty_only' !== Settings::get( 'overwrite' ), 'background' => ! $manual );
 		$fp   = self::fp( $post_id, $type );
@@ -371,7 +388,19 @@ final class Queue {
 		if ( ! empty( $row['payload']['keyword'] ) ) {
 			$args['keyword'] = (string) $row['payload']['keyword'];
 		}
-		$res = 'term' === $type ? Term_Agent::generate( $post_id, $args ) : Optimizer::generate( $post_id, $args );
+		return array( 'args' => $args, 'fp' => $fp, 'job' => $job );
+	}
+
+	/** Store what came back. @return string ok|failed|skipped|limit|paused */
+	public static function finish( array $row, array $ctx, $res ) {
+		$id      = $row['id'];
+		$post_id = $row['object_id'];
+		$type    = 'term' === $row['object_type'] ? 'term' : 'post';
+		$args    = $ctx['args'];
+		$fp      = $ctx['fp'];
+		$job     = $ctx['job'];
+		$tries   = isset( $row['payload']['attempts'] ) ? (int) $row['payload']['attempts'] : 0;
+		unset( $row['payload']['attempts'] );
 		if ( is_wp_error( $res ) ) {
 			if ( 'seo_suite_ai_limit' === $res->get_error_code() ) {
 				Store::update( $id, array( 'status' => 'queued' ) );
@@ -457,6 +486,7 @@ final class Queue {
 
 	/** What the AI saw and how it was set up, so a result can be understood later. */
 	public static function record( array $res, array $args, $mode ) {
+		$cost = Budget::cost( $res['model'], $res['tokens_in'], $res['tokens_out'] );
 		return array_merge(
 			array(
 				'mode'      => $mode,
@@ -465,8 +495,9 @@ final class Queue {
 				'overwrite' => (string) Settings::get( 'overwrite' ),
 				'language'  => (string) Settings::get( 'language' ),
 				'fields'    => isset( $args['fields'] ) ? array_values( (array) $args['fields'] ) : 'default',
-				'cost'      => Budget::cost( $res['model'], $res['tokens_in'], $res['tokens_out'] ),
+				'cost'      => null === $cost || ! isset( $res['factor'] ) ? $cost : $cost * $res['factor'],
 			),
+			! empty( $res['fallback'] ) ? array( 'fallback' => $res['fallback'] ) : array(),
 			isset( $res['evidence'] ) ? array( 'evidence' => $res['evidence'] ) : array()
 		);
 	}

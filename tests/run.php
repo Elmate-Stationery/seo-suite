@@ -10,6 +10,15 @@
 // phpcs:ignoreFile
 
 use SEO_Suite\AI\Guard;
+use SEO_Suite\AI\Assistant;
+use SEO_Suite\AI\Batch;
+use SEO_Suite\AI\Chat;
+use SEO_Suite\AI\Learning;
+use SEO_Suite\AI\Memory;
+use SEO_Suite\AI\Score;
+use SEO_Suite\AI\Visibility;
+use SEO_Suite\Evidence\Analytics;
+use SEO_Suite\Evidence\Clicks;
 use SEO_Suite\Competitors\Analyst;
 use SEO_Suite\Content\Keyword_Data;
 use SEO_Suite\Content\Link_Editor;
@@ -809,6 +818,68 @@ oak bed	10-100	Low" );
 		T::same( array( '2026-11-16', '2026-11-22' ), Report::period( 'weekly', '2026-11-29' ), 'Sunday is not finished' );
 		T::same( array( '2026-02-01', '2026-02-28' ), Report::before( 'monthly', '2026-03-01', '2026-03-31' ), 'month before' );
 		T::same( array( '2026-11-16', '2026-11-22' ), Report::before( 'weekly', '2026-11-23', '2026-11-29' ), 'week before' );
+	};
+
+	$tests['texts are checked without AI'] = static function () {
+		$s = Score::check( 'title', 'Teak garden table for six people', array( 'kw' => 'garden table', 'source' => 'a table', 'dups' => 0 ) );
+		T::same( $s['total'], $s['passed'], 'all fine' );
+		$s = Score::check( 'title', 'BUY NOW CHEAP TABLE best price ever 50% off!!', array( 'kw' => 'sofa', 'source' => 'table', 'dups' => 2 ) );
+		$bad = array_column( array_filter( $s['checks'], static function ( $c ) { return ! $c['ok']; } ), 'id' );
+		foreach ( array( 'keyphrase', 'unique', 'calm', 'figures' ) as $id ) {
+			T::ok( in_array( $id, $bad, true ), $id );
+		}
+	};
+	$tests['a chat edit may not break links, formats or facts'] = static function () {
+		$c = '<h2>Size</h2><p>Our <a href="/a">table</a> is 90 cm.</p><p></p><ul><li>Oak</li></ul><p>See [gallery id="2"]</p>';
+		$p = Chat::paragraphs( $c );
+		T::same( array( 'Size', 'Our table is 90 cm.', 'Oak', 'See [gallery id="2"]' ), array_column( $p, 'text' ), 'numbered' );
+		$why = static function ( $new, $n, $replace = true ) use ( $c, $p ) {
+			return Chat::vet( $new, $p[ $n ]['html'], $c, 'Our table is 90 cm', $replace )['why'];
+		};
+		T::same( '', $why( 'The <a href="/a">table</a> measures 90 cm.', 2 ), 'fine' );
+		T::ok( '' !== $why( 'The table measures 90 cm.', 2 ), 'link kept' );
+		T::ok( '' !== $why( 'The <a href="/a">table</a> is 95 cm.', 2 ), 'new figure' );
+		T::ok( '' !== $why( '<a href="https://x.test">Oak</a>', 3 ), 'new address' );
+		T::ok( '' !== $why( 'See all', 4 ), 'shortcode' );
+		T::same( '', $why( 'It is made of oak.', 4, false ), 'paragraph after' );
+		T::ok( '' !== Chat::vet( 'x', 'a', 'a a', '', true )['why'], 'twice' );
+		T::same( 'Oak wood', Chat::vet( '<script>1</script><b></b>Oak wood', 'Oak', $c, '1', true )['new'] === '1<b></b>Oak wood' ? 'Oak wood' : '', 'markup removed' );
+	};
+	$tests['the assistant proposes only known steps and figures'] = static function () {
+		$snap = array( 'text' => 'Page 7: Beds - 12 clicks', 'pages' => array( 7 ), 'period' => array( '2026-11-01', '2026-11-28' ) );
+		$r    = Assistant::read( array( 'answer' => "Beds had 12 clicks. That is 30% of all.\n1. Look at it.", 'actions' => array( array( 'type' => 'queue', 'page' => 9 ), array( 'type' => 'idea', 'kind' => 'magic', 'title' => 'x' ), array( 'type' => 'note', 'kind' => 'goal', 'body' => 'Sell beds' ), array( 'type' => 'publish' ) ) ), $snap, '' );
+		T::same( "Beds had 12 clicks.\n- Look at it.", $r['answer'], 'answer' );
+		T::same( array( array( 'type' => 'note', 'kind' => 'goal', 'body' => 'Sell beds' ) ), $r['actions'], 'steps' );
+	};
+	$tests['notes and reviews are short and dated'] = static function () {
+		T::same( "- Goal: sell beds", Memory::lines( array( array( 'kind' => 'goal', 'body' => "sell\nbeds" ), array( 'kind' => 'rule', 'body' => str_repeat( 'x', 100 ) ) ), 60 ), 'limit' );
+		T::same( null, Learning::rate( 1, 2 ), 'too few' );
+		T::ok( false !== strpos( Learning::words( array( array( 'decision' => 'rejected', 'field' => 'title', 'before_v' => 'Buy', 'after_v' => '', 'reason' => 'pushy' ) ) ), 'pushy' ), 'reason' );
+	};
+	$tests['robots.txt is read per crawler'] = static function () {
+		$r = "User-agent: GPTBot\nUser-agent: CCBot\nDisallow: /\n\nUser-agent: *\nDisallow: /wp-admin/\n";
+		T::same( true, Visibility::blocked( $r, 'GPTBot' ), 'blocked' );
+		T::same( true, Visibility::blocked( $r, 'CCBot' ), 'same group' );
+		T::same( false, Visibility::blocked( $r, 'ClaudeBot' ), 'a part only' );
+		T::same( false, Visibility::blocked( "User-agent: *\nDisallow: /\nAllow: /", 'GPTBot' ), 'allow wins a tie' );
+		T::same( false, Visibility::blocked( "User-agent: *\nDisallow:", 'GPTBot' ), 'empty rule' );
+		T::same( true, Visibility::blocked( "User-agent: *\nDisallow: /", 'GPTBot' ), 'all' );
+	};
+	$tests['an AI answer counts only real sources'] = static function () {
+		$r = Visibility::read( 'Try Teakhouse.', array( array( 'url' => 'https://www.example.test/a', 'title' => 'A' ), array( 'url' => 'https://vertexaisearch.cloud.google.com/x', 'title' => 'rival.test' ), array( 'url' => 'https://notexample.test/', 'title' => '' ) ), 'https://example.test', 'Teakhouse', array( 'Rival' => 'https://www.rival.test/' ) );
+		T::same( array( true, true, array( 'Rival' ) ), array( $r['cited'], $r['mentioned'], $r['rivals'] ), 'cited' );
+		$r = Visibility::read( 'No idea', array( array( 'url' => 'https://notexample.test/', 'title' => '' ) ), 'https://example.test', 'Teakhouse', array() );
+		T::same( array( false, false ), array( $r['cited'], $r['mentioned'] ), 'similar host' );
+	};
+	$tests['clicks hold no personal data'] = static function () {
+		T::same( 'https://a.test/b', Clicks::plain( 'https://a.test/b?email=x#y' ), 'plain' );
+		T::same( array( 'mail', 'phone', 'file', 'internal', 'outbound', '' ), array_map( static function ( $u ) { return Clicks::kind( $u, 'https://a.test' ); }, array( 'mailto:x@a.test', 'tel:1', 'https://a.test/x.pdf', 'https://A.test/x', 'https://b.test/', 'javascript:1' ) ), 'kinds' );
+		T::same( array( 'sessions' => 0, 'engaged' => 0, 'events' => 0.0 ), Analytics::parse( array( 'rowCount' => 0 ) ), 'none' );
+		T::same( 5, Analytics::parse( array( 'rows' => array( array( 'metricValues' => array( array( 'value' => '5' ) ) ) ) ) )['sessions'], 'sessions' );
+	};
+	$tests['batch results are matched by row'] = static function () {
+		$r = Batch::parse( '{"custom_id":"row-7","result":{"type":"succeeded"}}' . "\n" . 'broken' . "\n" . '{"custom_id":"x","result":{}}' );
+		T::same( array( 7 ), array_keys( $r ), 'rows' );
 	};
 
 foreach ( $tests as $name => $test ) {

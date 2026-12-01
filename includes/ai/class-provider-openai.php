@@ -67,6 +67,7 @@ final class Provider_Openai extends Provider {
 		}
 
 		$text = '';
+		$src  = array();
 		foreach ( (array) ( isset( $body['output'] ) ? $body['output'] : array() ) as $item ) {
 			if ( ! is_array( $item ) || ! isset( $item['type'] ) || 'message' !== $item['type'] ) {
 				continue;
@@ -74,6 +75,11 @@ final class Provider_Openai extends Provider {
 			foreach ( (array) ( isset( $item['content'] ) ? $item['content'] : array() ) as $c ) {
 				if ( is_array( $c ) && isset( $c['type'], $c['text'] ) && 'output_text' === $c['type'] ) {
 					$text .= $c['text'];
+					foreach ( isset( $c['annotations'] ) && is_array( $c['annotations'] ) ? $c['annotations'] : array() as $a ) {
+						if ( isset( $a['type'], $a['url'] ) && 'url_citation' === $a['type'] ) {
+							$src[ (string) $a['url'] ] = array( 'url' => (string) $a['url'], 'title' => isset( $a['title'] ) ? (string) $a['title'] : '' );
+						}
+					}
 				}
 			}
 		}
@@ -90,6 +96,7 @@ final class Provider_Openai extends Provider {
 			'text'       => $text,
 			'tokens_in'  => $tin,
 			'tokens_out' => $tout,
+			'sources'    => array_values( $src ),
 		);
 	}
 }

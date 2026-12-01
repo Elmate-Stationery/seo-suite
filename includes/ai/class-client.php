@@ -12,13 +12,13 @@ defined( 'ABSPATH' ) || exit;
 final class Client {
 
 	/** @return Provider|\WP_Error */
-	public static function provider() {
-		$id  = (string) Settings::get( 'provider' );
+	public static function provider( $id = '', $model = '' ) {
+		$id  = '' !== $id ? $id : (string) Settings::get( 'provider' );
 		$key = Secrets::get( $id );
 		if ( '' === $key ) {
 			return new \WP_Error( 'seo_suite_ai_nokey', __( 'No API key saved for the selected AI provider.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
-		$model = Settings::model( $id );
+		$model = '' !== $model ? $model : Settings::model( $id );
 		$meta  = Settings::providers();
 		switch ( $id ) {
 			case 'openai':
@@ -34,6 +34,29 @@ final class Client {
 		return new Provider_Anthropic( $key, $model );
 	}
 
+	/** The cheaper model for simple work, or '' for the normal one. With a budget its price has to be known. */
+	public static function tier_model( array $opts ) {
+		$m = trim( (string) Settings::get( 'model_simple' ) );
+		if ( '' === $m || empty( $opts['tier'] ) || 'simple' !== $opts['tier'] ) {
+			return '';
+		}
+		return (float) Settings::get( 'monthly_budget', 0 ) > 0 && null === Budget::price( $m ) ? '' : $m;
+	}
+
+	/** Another provider to ask once when the selected one can't answer, or null. @return Provider|null */
+	private static function fallback( $kind, array $opts, $used ) {
+		$id = (string) Settings::get( 'fallback_provider' );
+		$all = Settings::providers();
+		if ( '' === $id || $id === $used || 'test' === $kind || ! empty( $opts['no_fallback'] ) || ! isset( $all[ $id ] ) || ! Secrets::has( $id ) ) {
+			return null;
+		}
+		$p = self::provider( $id );
+		if ( is_wp_error( $p ) || ( ! empty( $opts['images'] ) && ! $p->supports( 'vision' ) ) || ( ! empty( $opts['web_search'] ) && ! $p->supports( 'web' ) ) ) {
+			return null;
+		}
+		return Budget::refuse( $kind, $p->model() ) ? null : $p;
+	}
+
 	/**
 	 * Run one request. A cut-off answer is asked again once with more room, and an answer that is
 	 * not valid JSON gets one repair request. Each of those counts as a request.
@@ -47,9 +70,15 @@ final class Client {
 		if ( $refused ) {
 			return $refused;
 		}
-		$provider = self::provider();
+		$provider = self::provider( '', self::tier_model( $opts ) );
+		$replaced = '';
 		if ( is_wp_error( $provider ) ) {
-			return $provider;
+			$other = self::fallback( $kind, $opts, (string) Settings::get( 'provider' ) );
+			if ( ! $other ) {
+				return $provider;
+			}
+			$replaced = (string) Settings::get( 'provider' );
+			$provider = $other;
 		}
 
 		// Drop options the provider cannot honour instead of failing.
@@ -66,7 +95,7 @@ final class Client {
 		$retry     = 'test' !== $kind;
 		$web_used  = ! empty( $opts['web_search'] );
 		$want_json = ! empty( $opts['json'] );
-		$send      = static function ( $system, $user, array $opts ) use ( $provider, $kind, $object_id, &$tin, &$tout, $want_json ) {
+		$send      = static function ( $system, $user, array $opts ) use ( &$provider, $kind, $object_id, &$tin, &$tout, $want_json ) {
 			$res = $provider->complete( $system, $user, $opts );
 			if ( is_wp_error( $res ) ) {
 				$info  = (array) $res->get_error_data();
@@ -86,6 +115,19 @@ final class Client {
 		};
 
 		$res = $send( $system, $user, $opts );
+
+		if ( is_wp_error( $res ) && '' === $replaced && Queue::service_problem( $res ) ) {
+			$other = self::fallback( $kind, $opts, $provider->id() );
+			if ( $other ) {
+				$replaced = $provider->id();
+				$provider = $other;
+				$second   = $send( $system, $user, $opts );
+				if ( is_wp_error( $second ) && Queue::service_problem( $second ) ) {
+					return $res; // Both are down: report the one the owner selected.
+				}
+				$res = $second;
+			}
+		}
 
 		if ( is_wp_error( $res ) && 'seo_suite_ai_truncated' === $res->get_error_code() && $retry && ! Budget::refuse( $kind ) ) {
 			$bigger = array_merge( $opts, array( 'boost' => 2 ) );
@@ -124,6 +166,7 @@ final class Client {
 		$res['web_search_used'] = $web_used;
 		$res['provider']        = $provider->id();
 		$res['model']           = $provider->model();
+		$res['fallback']        = $replaced;
 		return $res;
 	}
 

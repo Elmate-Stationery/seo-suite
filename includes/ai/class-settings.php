@@ -75,6 +75,13 @@ final class Settings {
 			'words_product'    => 80,
 			'words_term'       => 50,
 			'content_per_day'  => 5,
+			'fallback_provider' => '',
+			'model_simple'     => '',
+			'batch_api'        => false,
+			'learn'            => true,
+			'track_links'      => false,
+			'ga4_property'     => '',
+			'visibility_weekly' => false,
 		);
 	}
 
@@ -113,6 +120,9 @@ final class Settings {
 		}
 		return array(
 			self::f( 'connection', 'provider', 'select', __( 'AI provider', 'seo-suite' ), __( 'Which service writes the SEO text. Only the settings for the provider you pick are shown.', 'seo-suite' ), array( 'options' => $provider_options ) ),
+			self::f( 'automation', 'fallback_provider', 'select', __( 'Second provider', 'seo-suite' ), __( 'Asked once when the first one is down, out of credit or refuses the key. It needs its own saved key. Page text is then sent to that service too.', 'seo-suite' ), array( 'options' => array_merge( array( '' => __( 'None', 'seo-suite' ) ), $provider_options ) ) ),
+			self::f( 'automation', 'model_simple', 'text', __( 'Cheaper model for simple fields', 'seo-suite' ), __( 'A model of the selected provider for requests that only ask for alt text, social text or an excerpt, for example claude-haiku-5-5. Empty = the normal model.', 'seo-suite' ) ),
+			self::f( 'automation', 'batch_api', 'toggle', __( 'Send background pages as a batch (Claude only)', 'seo-suite' ), __( 'Half the price. Pages found by the site scan or sent together are answered within 24 hours instead of at once. Needs the background agent.', 'seo-suite' ) ),
 			self::f( 'models', 'anthropic_model', 'text', __( 'Model', 'seo-suite' ), $providers['anthropic']['hint'] ),
 			self::f( 'models', 'openai_model', 'text', __( 'Model', 'seo-suite' ), $providers['openai']['hint'] ),
 			self::f( 'models', 'gemini_model', 'text', __( 'Model', 'seo-suite' ), $providers['gemini']['hint'] ),
@@ -147,6 +157,7 @@ final class Settings {
 			self::f( 'voice', 'tone', 'text', __( 'Brand voice', 'seo-suite' ), __( 'For example: friendly, professional, concise.', 'seo-suite' ) ),
 			self::f( 'voice', 'avoid_words', 'text', __( 'Words to avoid', 'seo-suite' ), __( 'Comma-separated.', 'seo-suite' ) ),
 
+			self::f( 'voice', 'learn', 'toggle', __( 'Learn from reviews', 'seo-suite' ), __( 'Shows the AI your latest corrections and reasons for rejecting as examples of style.', 'seo-suite' ) ),
 			self::f( 'advanced', 'append_site_name', 'toggle', __( 'Add the site name to SEO titles when it fits', 'seo-suite' ) ),
 			self::f( 'advanced', 'skip_noindex', 'toggle', __( 'Skip content that is set to noindex', 'seo-suite' ) ),
 			self::f( 'advanced', 'use_vision', 'toggle', __( 'Let the AI look at the images for alt text', 'seo-suite' ), __( 'Sends image URLs to the provider. Needs a publicly reachable site and uses more tokens.', 'seo-suite' ) ),
@@ -169,6 +180,9 @@ final class Settings {
 			self::f( 'insights', 'report_monthly', 'toggle', __( 'Monthly strategy report', 'seo-suite' ) ),
 			self::f( 'insights', 'report_ai', 'toggle', __( 'Let the AI write a summary of the monthly report', 'seo-suite' ), __( 'One request a month. It may only use the figures of the report.', 'seo-suite' ) ),
 			self::f( 'insights', 'analyse_per_day', 'number', __( 'Competitor changes explained by AI per day', 'seo-suite' ), __( 'Only changes rated high or critical, each once, and only the changed text is sent. 0 = only when you press the button.', 'seo-suite' ), array( 'min' => 0, 'max' => 50 ) ),
+			self::f( 'insights', 'track_links', 'toggle', __( 'Count clicks on links', 'seo-suite' ), __( 'A small script counts clicks on links in your pages, per day and link. No cookies and nothing about the visitor is stored. Editors and browsers that ask not to be tracked are not counted.', 'seo-suite' ) ),
+			self::f( 'insights', 'ga4_property', 'text', __( 'Google Analytics property ID', 'seo-suite' ), __( 'Optional. Digits only, for example 123456789. Add the service account below as a Viewer of that property.', 'seo-suite' ) ),
+			self::f( 'insights', 'visibility_weekly', 'toggle', __( 'Check AI search every week', 'seo-suite' ), __( 'Asks your AI provider up to 10 of your questions with web search and notes whether your site was cited. Costs requests and search fees.', 'seo-suite' ) ),
 			self::f( 'insights', 'kd_location', 'text', __( 'Keyword service: location code', 'seo-suite' ), __( 'For DataForSEO, for example 2840 (United States) or 2050 (Bangladesh).', 'seo-suite' ) ),
 			self::f( 'insights', 'kd_language', 'text', __( 'Keyword service: language code', 'seo-suite' ), __( 'For example en or bn.', 'seo-suite' ) ),
 			self::f( 'insights', 'enable_mcp', 'toggle', __( 'Enable the agent (MCP) endpoint', 'seo-suite' ), __( 'Lets an external AI agent read SEO data and propose changes. Proposals always wait in your review queue. Requires a user with SEO Suite manager rights and a WordPress Application Password.', 'seo-suite' ) ),
@@ -247,6 +261,12 @@ final class Settings {
 			if ( '_model' === substr( $key, -6 ) ) {
 				$value = preg_replace( '/[^A-Za-z0-9._:\/-]/', '', (string) $value );
 				$value = '' === $value ? $defaults[ $key ] : $value;
+			}
+			if ( 'model_simple' === $key ) {
+				$value = preg_replace( '/[^A-Za-z0-9._:\/-]/', '', (string) $value );
+			}
+			if ( 'ga4_property' === $key ) {
+				$value = preg_replace( '/\D/', '', (string) $value );
 			}
 			if ( 'monthly_budget' === $key ) {
 				$value = is_numeric( $value ) && (float) $value > 0 ? (string) round( (float) $value, 2 ) : '';

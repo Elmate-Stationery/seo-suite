@@ -29,6 +29,7 @@ View::render(
 		'active' => $tab,
 		'items'  => array_values( array_filter( array(
 			array( 'key' => 'dashboard', 'label' => __( 'Dashboard', 'seo-suite' ), 'url' => Menu::url( 'ai-agent' ) ),
+			array( 'key' => 'assistant', 'label' => __( 'Assistant', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'assistant' ) ) ),
 			array( 'key' => 'review', 'label' => __( 'Review queue', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'review' ) ), 'badge' => $pending ? (string) $pending : '' ),
 			array( 'key' => 'content', 'label' => __( 'Content', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'content' ) ), 'badge' => $drafts ? (string) $drafts : '' ),
 			array( 'key' => 'links', 'label' => __( 'Links', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'links' ) ) ),

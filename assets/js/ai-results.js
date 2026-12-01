@@ -176,5 +176,24 @@
 		el.appendChild( box );
 	}
 
-	kit.tabs( root, [ [ 'results', __( 'Results' ), results ], [ 'indexing', __( 'Indexing' ), indexing ], [ 'reports', __( 'Reports' ), reports ], [ 'alerts', __( 'Alerts' ), alerts ], [ 'audit', __( 'Audit log' ), audit ] ] );
+	/* Link clicks --------------------------------------------------------------- */
+
+	function clicks( el ) {
+		var st = { days: '28', kind: '', page: 1 };
+		kit.panel( el, __( 'Link clicks' ), __( 'Clicks counted on your own site. Editors, visitors who object to tracking and visitors without JavaScript are not counted, so the figures are approximate.' ), 'clicks', st, function ( out, d, load, msg ) {
+			if ( ! d.on ) { out.appendChild( note( __( 'Counting is off. Turn it on in the settings under Insights.' ) ) ); }
+			function set( k ) { return function ( v ) { st[ k ] = v; st.page = 1; load(); }; }
+			out.appendChild( h( 'div', { 'class': 'seo-ai-row' },
+				kit.select( [ [ '7', __( '7 days' ) ], [ '28', __( '28 days' ) ], [ '90', __( '90 days' ) ] ], st.days, set( 'days' ) ),
+				kit.select( [ [ '', __( 'All links' ) ], [ 'internal', __( 'Own pages' ) ], [ 'outbound', __( 'Other sites' ) ], [ 'file', __( 'Files' ) ], [ 'phone', __( 'Phone' ) ], [ 'mail', __( 'Email' ) ] ], st.kind, set( 'kind' ) ),
+				kit.action( __( 'Delete all counts' ), 'clicks/clear', {}, load, msg, '', __( 'Delete all counted clicks?' ) ) ) );
+			if ( d.ga4 ) { out.appendChild( note( d.ga4.error ? __( 'Google Analytics: No data.' ) + ' ' + d.ga4.error : fmt( __( 'Google Analytics, organic search %s – %s: %d sessions, %d engaged, %s key events' ), d.ga4.start, d.ga4.end, d.ga4.sessions, d.ga4.engaged, String( d.ga4.events ) ) ) ); }
+			if ( d.first && d.first > d.start ) { out.appendChild( note( fmt( __( 'Counted since %s.' ), d.first ) ) ); }
+			if ( ! d.items.length ) { out.appendChild( note( __( 'No data' ) ) ); return; }
+			out.appendChild( h( 'p', { text: Object.keys( d.totals ).map( function ( k ) { return k + ': ' + d.totals[ k ]; } ).join( ', ' ) } ) );
+			out.appendChild( grid( [ __( 'Page' ), __( 'Link to' ), __( 'Kind' ), __( 'Clicks' ) ], d.items.map( function ( r ) { return [ r.page, r.target, r.kind, r.clicks ]; } ) ) );
+		} );
+	}
+
+	kit.tabs( root, [ [ 'results', __( 'Results' ), results ], [ 'indexing', __( 'Indexing' ), indexing ], [ 'reports', __( 'Reports' ), reports ], [ 'alerts', __( 'Alerts' ), alerts ], [ 'clicks', __( 'Link clicks' ), clicks ], [ 'audit', __( 'Audit log' ), audit ] ] );
 }() );

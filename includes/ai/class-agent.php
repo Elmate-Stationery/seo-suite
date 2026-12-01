@@ -16,6 +16,7 @@ final class Agent {
 
 	/** Screens with their own script: tab => file in assets/js. */
 	const SCREENS = array(
+		'assistant'   => 'ai-assistant',
 		'insights' => 'ai-insights',
 		'results'  => 'ai-results',
 		'competitors' => 'ai-competitors',

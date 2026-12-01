@@ -471,8 +471,15 @@
 
 	function listHtml( items ) {
 		return '<ul class="seo-results">' + items.map( function ( a ) {
-			return '<li class="seo-result"><span class="' + dotClass( a.rating ) + '"></span><span>' + escapeHtml( a.text ) + '</span></li>';
+			return '<li class="seo-result"><span class="' + dotClass( a.rating ) + '"></span><span>' + escapeHtml( a.text ) + '</span>' + fixHtml( a ) + '</li>';
 		} ).join( '' ) + '</ul>';
+	}
+
+	/** Button for the AI panel, which handles the click. */
+	function fixHtml( a ) {
+		var ai = window.seoSuiteAIEditor;
+		if ( ! ai || ! a.id || ( a.rating !== 'bad' && a.rating !== 'ok' ) || ! document.querySelector( '[data-seo-ai-box]' ) ) { return ''; }
+		return ' <button type="button" class="button-link" data-seo-fix="' + escapeHtml( a.id ) + '" data-seo-fix-text="' + escapeHtml( a.text ) + '">' + escapeHtml( __( 'Fix with AI' ) ) + '</button>';
 	}
 
 	function escapeHtml( s ) {

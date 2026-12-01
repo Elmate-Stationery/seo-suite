@@ -12,7 +12,7 @@ defined( 'ABSPATH' ) || exit;
 final class Database {
 
 	/** Bump when the schema changes. */
-	const VERSION = '8';
+	const VERSION = '9';
 
 	/** Base tables; the rest come from Database_Tables. Final name is {$wpdb->prefix}seo_{slug}. */
 	const TABLES = array(

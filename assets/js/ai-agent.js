@@ -272,6 +272,8 @@
 					it.old ? h( 'div', { 'class': 'seo-ai-old' }, __( 'Now: ' ), it.key === 'post:post_content' ? fmt( '%d characters', it.old.length ) : it.old ) : h( 'div', { 'class': 'seo-ai-old', text: __( 'Now: (empty)' ) } ),
 					input,
 					it.preview ? h( 'div', { 'class': 'seo-ai-old', text: __( 'In search results: ' ) + it.preview } ) : null,
+					it.score ? h( 'div', { 'class': 'seo-ai-old', title: it.score.checks.filter( function ( c ) { return ! c.ok; } ).map( function ( c ) { return c.label; } ).join( ', ' ), text: fmt( __( '%d of %d text checks passed' ), it.score.passed, it.score.total ) } ) : null,
+					pending && it.options && it.options.length > 1 ? h( 'div', { 'class': 'seo-ai-old' }, __( 'Other options: ' ), it.options.map( function ( o ) { return h( 'button', { type: 'button', 'class': 'button-link', text: ' [' + o.new + ']', onClick: function () { input.value = o.new; } } ); } ) ) : null,
 					( it.warn || [] ).map( function ( w ) { return h( 'span', { 'class': 'seo-ai-warn', text: __( WARN[ w ] || w ) } ); } ),
 					( it.claims || [] ).map( function ( c ) { return h( 'div', { 'class': 'seo-ai-warn', text: c.text } ); } ),
 					it.held ? h( 'div', { 'class': 'seo-ai-warn', text: it.held.text } ) : null,
@@ -326,7 +328,10 @@
 				} ) );
 			}
 			if ( hasPending || hasStale ) {
-				actions.appendChild( btn( __( 'Reject' ), 'seo-button--secondary', function () { post( 'ai/proposals/' + p.id + '/reject', {} ); } ) );
+				actions.appendChild( btn( __( 'Reject' ), 'seo-button--secondary', function () {
+					var why = window.prompt( __( 'Why? (optional, the AI learns from it)' ), '' );
+					if ( why !== null ) { post( 'ai/proposals/' + p.id + '/reject', { reason: why.trim() } ); }
+				} ) );
 			}
 			if ( hasStale ) {
 				actions.appendChild( btn( __( 'Apply anyway' ), 'seo-button--secondary', function () {

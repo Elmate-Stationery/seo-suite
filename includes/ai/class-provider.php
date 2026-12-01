@@ -106,6 +106,27 @@ abstract class Provider {
 		return self::unusable( 'seo_suite_ai_refused', __( 'The AI service declined to answer for this content.', 'seo-suite' ), $tokens_in, $tokens_out );
 	}
 
+	/** GET without retries. @return string|\WP_Error */
+	public function get_text( $url, array $headers ) {
+		$res = wp_remote_get( $url, array( 'timeout' => 60, 'headers' => $headers, 'redirection' => 0 ) );
+		if ( is_wp_error( $res ) ) {
+			return new \WP_Error( 'seo_suite_ai_http', $res->get_error_message(), array( 'status' => 502 ) );
+		}
+		$code = (int) wp_remote_retrieve_response_code( $res );
+		if ( 200 !== $code ) {
+			/* translators: 1: HTTP status, 2: message */
+			return new \WP_Error( 'seo_suite_ai_api', sprintf( __( 'AI service error (%1$d): %2$s', 'seo-suite' ), $code, (string) wp_remote_retrieve_response_message( $res ) ), array( 'status' => 502, 'http_code' => $code ) );
+		}
+		return (string) wp_remote_retrieve_body( $res );
+	}
+
+	/** @return array|\WP_Error */
+	public function get_json( $url, array $headers ) {
+		$t = $this->get_text( $url, $headers );
+		$d = is_wp_error( $t ) ? null : json_decode( $t, true );
+		return is_wp_error( $t ) ? $t : ( is_array( $d ) ? $d : new \WP_Error( 'seo_suite_ai_http', __( 'The AI service did not answer.', 'seo-suite' ), array( 'status' => 502 ) ) );
+	}
+
 	/** Seconds the service asks us to wait (0 = not stated). */
 	private static function retry_after( $res ) {
 		$h = wp_remote_retrieve_header( $res, 'retry-after' );
@@ -118,7 +139,7 @@ abstract class Provider {
 	}
 
 	/** POST JSON and return the decoded body. Never exposes the API key in errors. */
-	protected function post_json( $url, array $headers, array $payload, array $opts ) {
+	public function post_json( $url, array $headers, array $payload, array $opts ) {
 		$timeout = isset( $opts['timeout'] ) ? max( 10, (int) $opts['timeout'] ) : ( ! empty( $opts['web_search'] ) || $this->is_reasoning() ? 120 : 75 );
 		$retries = isset( $opts['retries'] ) ? max( 0, (int) $opts['retries'] ) : 2;
 		$headers = array_merge( array( 'Content-Type' => 'application/json' ), $headers );

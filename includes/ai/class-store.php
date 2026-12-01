@@ -115,10 +115,12 @@ final class Store {
 	/** Queued rows, plus rows a crashed worker left in "running". */
 	public static function next_queued( $limit ) {
 		global $wpdb;
+		// Pages meant for a batch wait for it.
+		$skip = Batch::on() ? ' AND NOT ( ' . self::BATCHABLE . ' )' : '';
 		$t   = self::t( 'ai_proposals' );
 		$cut = gmdate( 'Y-m-d H:i:s', time() - self::STALE_AFTER );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE status = 'queued' OR (status = 'running' AND updated_at < %s) ORDER BY (run_mode IN (" . self::URGENT . ")) DESC, id ASC LIMIT %d", $cut, (int) $limit ), ARRAY_A );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE (status = 'queued' OR (status = 'running' AND updated_at < %s)){$skip} ORDER BY (run_mode IN (" . self::URGENT . ")) DESC, id ASC LIMIT %d", $cut, (int) $limit ), ARRAY_A );
 		return array_map( array( __CLASS__, 'decode' ), (array) $rows );
 	}
 
@@ -132,6 +134,29 @@ final class Store {
 		$cut = gmdate( 'Y-m-d H:i:s', time() - self::STALE_AFTER );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		return 1 === (int) $wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET status = 'running', updated_at = %s WHERE id = %d AND (status = 'queued' OR (status = 'running' AND updated_at < %s))", self::now(), (int) $id, $cut ) );
+	}
+
+	const BATCHABLE = "object_type = 'post' AND run_mode IN ('scan','bulk') AND COALESCE(payload,'') NOT LIKE '%%\"nobatch\"%%'";
+
+	/** Queued rows that may go into a batch. */
+	public static function for_batch( $limit ) {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return array_map( array( __CLASS__, 'decode' ), (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE status = 'queued' AND " . self::BATCHABLE . ' ORDER BY id ASC LIMIT %d', (int) $limit ), ARRAY_A ) );
+	}
+
+	/** Rows that only a batch will handle. */
+	public static function batch_waiting() {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$t}` WHERE status = 'queued' AND " . str_replace( '%%', '%', self::BATCHABLE ) );
+	}
+
+	public static function touch( $id ) {
+		global $wpdb;
+		$wpdb->update( self::t( 'ai_proposals' ), array( 'updated_at' => self::now() ), array( 'id' => (int) $id, 'status' => 'running' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 	}
 
 	public static function open_id( $object_id, $type = 'post' ) {
@@ -168,7 +193,8 @@ final class Store {
 
 	/* Log ---------------------------------------------------------------- */
 
-	public static function log( $kind, $object_id, $provider, $model, $tokens_in, $tokens_out, $ok, $error = '' ) {
+	public static function log( $kind, $object_id, $provider, $model, $tokens_in, $tokens_out, $ok, $error = '', $factor = 1 ) {
+		$cost = Budget::cost( $model, $tokens_in, $tokens_out );
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->insert(
@@ -182,7 +208,7 @@ final class Store {
 				'tokens_out' => (int) $tokens_out,
 				'ok'         => $ok ? 1 : 0,
 				'error'      => substr( (string) $error, 0, 500 ),
-				'cost'       => Budget::cost( $model, $tokens_in, $tokens_out ),
+				'cost'       => null === $cost ? null : $cost * $factor,
 				'mode'       => substr( (string) Budget::$mode, 0, 16 ),
 				'created_at' => self::now(),
 			)

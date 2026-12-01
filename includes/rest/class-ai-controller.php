@@ -290,7 +290,7 @@ final class AI_Controller {
 	public function reject( \WP_REST_Request $r ) {
 		$b    = (array) $r->get_json_params();
 		$keys = isset( $b['keys'] ) && is_array( $b['keys'] ) ? array_map( 'sanitize_text_field', $b['keys'] ) : null;
-		return $this->reply( Applier::reject( (int) $r['id'], $keys ), (int) $r['id'] );
+		return $this->reply( Applier::reject( (int) $r['id'], $keys, isset( $b['reason'] ) && is_scalar( $b['reason'] ) ? sanitize_text_field( (string) $b['reason'] ) : '' ), (int) $r['id'] );
 	}
 
 	public function revert( \WP_REST_Request $r ) {
@@ -356,11 +356,12 @@ final class AI_Controller {
 		if ( function_exists( 'set_time_limit' ) ) {
 			@set_time_limit( 600 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		}
-		$res = Optimizer::generate(
+		$only = isset( $b['fields'] ) && is_array( $b['fields'] ) ? array_values( array_intersect( array( 'seo_title', 'metadesc', 'focuskw', 'social' ), $b['fields'] ) ) : array();
+		$res  = Optimizer::generate(
 			$post_id,
-			array(
-				'all'       => true,
+			( $only ? array( 'fields' => $only ) : array( 'all' => true ) ) + array(
 				'meta_only' => true,
+				'options'   => 3,
 				'keyword'   => isset( $b['keyword'] ) ? sanitize_text_field( (string) $b['keyword'] ) : '',
 				'title'     => isset( $b['title'] ) ? (string) $b['title'] : '',
 				'content'   => isset( $b['content'] ) ? (string) $b['content'] : '',

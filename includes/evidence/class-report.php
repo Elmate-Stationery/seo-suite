@@ -257,6 +257,9 @@ final class Report {
 				$out[] = __( 'Competitors: no important change seen.', 'seo-suite' );
 			}
 		}
+		foreach ( isset( $d['extra'] ) ? (array) $d['extra'] : array() as $x ) {
+			$out[] = $x[0] . ': ' . $x[1];
+		}
 		foreach ( $d['next'] as $n ) {
 			$out[] = __( 'To decide:', 'seo-suite' ) . ' ' . $n['kind'] . ': ' . $n['title'] . ( '' !== $n['why'] ? ' - ' . $n['why'] : '' );
 		}

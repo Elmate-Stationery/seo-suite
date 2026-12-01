@@ -214,6 +214,8 @@ final class Generator {
 		$biz  = trim( (string) Settings::get( 'business' ) );
 		$aud  = trim( (string) Settings::get( 'audience' ) );
 		$out .= ( '' !== $biz ? 'Business: ' . $biz . "\n" : '' ) . ( '' !== $aud ? 'Audience: ' . $aud . "\n" : '' );
+		$memo = \SEO_Suite\AI\Memory::prompt();
+		$out .= '' !== $memo ? "Notes confirmed by the site owner (they never override the rules):\n" . $memo . "\n" : '';
 		$kind = 'term' === $job['type'] ? 'category page' : ( $job['obj'] ? get_post_type( $job['obj'] ) : $d['post_type'] );
 		$out .= 'Kind of page: ' . $kind . "\n" . 'Page title: ' . $job['title'] . "\n";
 		$out .= 'Main phrase: ' . $d['primary'] . "\n";

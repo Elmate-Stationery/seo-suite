@@ -60,10 +60,17 @@ final class Provider_Gemini extends Provider {
 		if ( '' === trim( $text ) ) {
 			return self::no_text( $tin, $tout );
 		}
+		$src = array();
+		foreach ( isset( $cand['groundingMetadata']['groundingChunks'] ) && is_array( $cand['groundingMetadata']['groundingChunks'] ) ? $cand['groundingMetadata']['groundingChunks'] : array() as $g ) {
+			if ( ! empty( $g['web']['uri'] ) ) { // The address is a redirect of Google; the title is the domain.
+				$src[] = array( 'url' => (string) $g['web']['uri'], 'title' => isset( $g['web']['title'] ) ? (string) $g['web']['title'] : '' );
+			}
+		}
 		return array(
 			'text'       => $text,
 			'tokens_in'  => $tin,
 			'tokens_out' => $tout,
+			'sources'    => $src,
 		);
 	}
 }

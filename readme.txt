@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.12.0
+Stable tag: 1.0.0
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -22,9 +22,21 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * AI agent (Claude, ChatGPT, Gemini, or any compatible service such as DeepSeek, Mistral, Grok, OpenRouter or a local model): SEO titles, descriptions, keyphrases, social text, alt text, excerpts, product descriptions and FAQs, with review, approval and revert
 * Google Search Console: clicks, impressions, click-through rate and position per page, with insights for near-page-one, low click-through, declining and competing pages
 * Keyword ideas from real autocomplete queries and competitor page analysis. No invented search volume, difficulty or rankings
+* Competitors: watched pages, confirmed product changes and opportunities, from your own crawl
+* Content drafts, category texts and internal links, always for approval and with undo
+* Assistant for questions about your own figures, chat in the editor, notes, and checks of AI search answers
 * MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 1.0.0 =
+* Editor: three title and description options with a Google preview and checks, "Fix with AI" beside failed checks, and a chat that proposes marked changes to accept or ignore. Nothing is saved without you.
+* Assistant: answers from your stored figures only. Figures that are not in the data are removed. Steps wait for a click.
+* Notes (goals, rules, facts) for every AI text. Edits and rejections, with a reason, are counted and given as examples; rules the AI suggests wait for approval.
+* Cost: batch service for background pages (half price), a cheaper model for simple tasks, and another provider when the first fails. All off until chosen.
+* Link clicks without cookies or personal data, and Google Analytics (GA4) sessions from search in reports. Both off until chosen.
+* AI search: which AI crawlers robots.txt blocks, and whether answers with web search name your site, as single samples with date.
+* Deleting the plugin with its data also removes stored access tokens.
 
 = 0.12.0 =
 * Competitor changes can be explained by AI: only meaningful ones, each once, only the changed text, and no figures that are not in the data. Ideas wait as opportunities.

@@ -51,6 +51,11 @@ function seo_suite_uninstall_site() {
 	foreach ( (array) $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( 'seo_suite_' ) . '%' ) ) as $option ) {
 		delete_option( $option );
 	}
+	// Short-lived values, such as access tokens.
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	foreach ( (array) $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( '_transient_seo_suite_' ) . '%' ) ) as $option ) {
+		delete_transient( substr( $option, strlen( '_transient_' ) ) );
+	}
 	$ts = wp_next_scheduled( 'seo_suite_daily' );
 	if ( $ts ) {
 		wp_unschedule_event( $ts, 'seo_suite_daily' );

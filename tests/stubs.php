@@ -142,13 +142,16 @@ define( 'SEO_SUITE_VERSION', 'test' );
 			if ( preg_match( '/FROM `wp_seo_ai_proposals` WHERE id = (\d+)/', $sql, $m ) ) {
 				return isset( $this->p()[ $m[1] ] ) ? $this->p()[ $m[1] ] : null;
 			}
+			if ( false === strpos( $sql, 'wp_seo_ai_' ) ) {
+				return null;
+			}
 			throw new \Exception( 'Unknown query: ' . $sql );
 		}
 		public function get_results( $sql, $mode = null ) {
 			if ( preg_match( "/object_id = (\d+) AND status IN \('queued','running','pending'\) ORDER BY id ASC/", $sql, $m ) ) {
 				return array_values( array_filter( $this->p(), static function ( $r ) use ( $m ) { return (int) $r['object_id'] === (int) $m[1] && in_array( $r['status'], array( 'queued', 'running', 'pending' ), true ); } ) );
 			}
-			if ( preg_match( "/updated_at < '([^']+)'\) ORDER BY \(run_mode IN \(([^)]*)\)\) DESC, id ASC LIMIT (\d+)/", $sql, $m ) ) {
+			if ( preg_match( "/updated_at < '([^']+)'\)\)(?: AND NOT \( .*? \))? ORDER BY \(run_mode IN \(([^)]*)\)\) DESC, id ASC LIMIT (\d+)/", $sql, $m ) ) {
 				$out  = array();
 				$rows = $this->p();
 				usort( $rows, static function ( $a, $b ) use ( $m ) {
@@ -170,9 +173,15 @@ define( 'SEO_SUITE_VERSION', 'test' );
 				}
 				return $out;
 			}
+			if ( false === strpos( $sql, 'wp_seo_ai_' ) ) {
+				return array();
+			}
 			throw new \Exception( 'Unknown query: ' . $sql );
 		}
 		public function get_var( $sql ) {
+			if ( false === strpos( $sql, 'wp_seo_ai_' ) ) {
+				return null;
+			}
 			if ( preg_match( "/SELECT id FROM .*object_id = (\d+) AND status IN \('queued','running','pending'\) LIMIT 1/", $sql, $m ) ) {
 				foreach ( $this->p() as $r ) {
 					if ( (int) $r['object_id'] === (int) $m[1] && in_array( $r['status'], array( 'queued', 'running', 'pending' ), true ) ) {
@@ -222,6 +231,8 @@ define( 'SEO_SUITE_VERSION', 'test' );
 	function wp_strip_all_tags( $s ) { return trim( strip_tags( (string) $s ) ); }
 	function sanitize_text_field( $s ) { return trim( preg_replace( '/\s+/', ' ', strip_tags( (string) $s ) ) ); }
 	function sanitize_textarea_field( $s ) { return trim( strip_tags( (string) $s ) ); }
+	function wp_kses( $s, $tags ) { return strip_tags( (string) $s, '<' . implode( '><', array_keys( $tags ) ) . '>' ); }
+	function esc_url_raw( $u, $p = null ) { return (string) $u; }
 	function wp_kses_post( $s ) { return preg_replace( '#<(script|iframe)\b.*?</\1>#is', '', (string) $s ); }
 	function wp_slash( $v ) { return is_array( $v ) ? array_map( 'wp_slash', $v ) : ( is_string( $v ) ? addslashes( $v ) : $v ); }
 	function wp_unslash( $v ) { return is_array( $v ) ? array_map( 'wp_unslash', $v ) : ( is_string( $v ) ? stripslashes( $v ) : $v ); }

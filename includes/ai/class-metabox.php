@@ -66,6 +66,15 @@ final class Metabox {
 			</p>
 			<p class="seo-ai-msg" data-ai-msg role="status" aria-live="polite"></p>
 			<div data-ai-out></div>
+			<div class="seo-ai-chat" data-ai-chat>
+				<h4><?php esc_html_e( 'Ask for a change', 'seo-suite' ); ?></h4>
+				<p class="description"><?php esc_html_e( 'The AI proposes edits to this page. You accept each one, and nothing is saved until you click Update.', 'seo-suite' ); ?></p>
+				<div data-ai-log role="log" aria-live="polite"></div>
+				<p>
+					<textarea class="large-text" rows="2" maxlength="1500" data-ai-ask aria-label="<?php esc_attr_e( 'What should be changed?', 'seo-suite' ); ?>" placeholder="<?php esc_attr_e( 'What should be changed?', 'seo-suite' ); ?>"></textarea>
+					<button type="button" class="button" data-ai-send><?php esc_html_e( 'Send', 'seo-suite' ); ?></button>
+				</p>
+			</div>
 		</div>
 		<?php
 	}
@@ -78,6 +87,7 @@ final class Metabox {
 		if ( ! $post || ! self::visible( $post->post_type ) || ! Settings::is_configured() ) {
 			return;
 		}
+		wp_enqueue_style( 'seo-suite-ai-editor', SEO_SUITE_URL . 'assets/css/ai.css', array(), SEO_SUITE_VERSION );
 		wp_enqueue_script( 'seo-suite-ai-metabox', SEO_SUITE_URL . 'assets/js/ai-metabox.js', array( 'wp-i18n' ), SEO_SUITE_VERSION, true );
 		wp_set_script_translations( 'seo-suite-ai-metabox', 'seo-suite' );
 		wp_localize_script(
@@ -87,6 +97,8 @@ final class Metabox {
 				'restUrl' => esc_url_raw( rest_url( 'seo-suite/v1/' ) ),
 				'nonce'   => wp_create_nonce( 'wp_rest' ),
 				'postId'  => (int) $post->ID,
+				'content' => esc_url_raw( Menu::url( 'ai-agent', array( 'tab' => 'content', 'type' => 'post', 'obj' => (int) $post->ID ) ) ),
+				'links'   => esc_url_raw( Menu::url( 'ai-agent', array( 'tab' => 'links' ) ) ),
 			)
 		);
 	}

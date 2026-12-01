@@ -21,6 +21,7 @@ final class Budget {
 		'scan'       => 0.4,
 		'competitor' => 0.2,
 		'report'     => 0.2,
+		'visibility' => 0.1,
 	);
 
 	/** USD per million tokens: input, output. Longest matching prefix wins. */
@@ -62,7 +63,7 @@ final class Budget {
 	}
 
 	/** Why a request may not be sent now, or null. */
-	public static function refuse( $kind ) {
+	public static function refuse( $kind, $model = '' ) {
 		if ( 'test' === $kind ) {
 			return null;
 		}
@@ -73,7 +74,7 @@ final class Budget {
 				/* translators: %d: requests per day */
 				return self::error( sprintf( __( 'The daily AI request limit (%d) has been reached. Raise it in the AI Agent settings or try again tomorrow.', 'seo-suite' ), $limit ) );
 			}
-			if ( in_array( self::$mode, array( 'scan', 'publish', 'bulk', 'competitor', 'report' ), true ) ) {
+			if ( in_array( self::$mode, array( 'scan', 'publish', 'bulk', 'competitor', 'report', 'visibility' ), true ) ) {
 				if ( $used >= ceil( $limit * 0.8 ) ) {
 					return self::error( __( 'The rest of today\'s AI requests is kept for manual work.', 'seo-suite' ) );
 				}
@@ -85,7 +86,7 @@ final class Budget {
 		}
 		$budget = (float) Settings::get( 'monthly_budget', 0 );
 		if ( $budget > 0 ) {
-			if ( null === self::price( Settings::model() ) ) {
+			if ( null === self::price( '' !== $model ? $model : Settings::model() ) ) {
 				return self::error( __( 'A monthly budget is set, but the price of the selected model is not known. Enter it under AI Agent > Settings > Model prices, or remove the budget.', 'seo-suite' ) );
 			}
 			if ( self::month()['cost'] >= $budget ) {
