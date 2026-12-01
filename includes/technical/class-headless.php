@@ -85,16 +85,21 @@ final class Headless {
 		);
 	}
 
+	/** Only what any visitor may open. */
+	private static function viewable( $post ) {
+		return $post && is_post_publicly_viewable( $post );
+	}
+
 	public function head( \WP_REST_Request $req ) {
 		$ctx = null;
 		if ( $req['post_id'] ) {
 			$post = get_post( (int) $req['post_id'] );
-			if ( $post && 'publish' === $post->post_status ) {
+			if ( self::viewable( $post ) ) {
 				$ctx = Context::for_post( $post );
 			}
 		} elseif ( $req['term_id'] ) {
 			$term = get_term( (int) $req['term_id'] );
-			if ( $term && ! is_wp_error( $term ) ) {
+			if ( $term && ! is_wp_error( $term ) && is_taxonomy_viewable( $term->taxonomy ) ) {
 				$ctx = Context::for_term( $term );
 			}
 		} elseif ( $req['url'] ) {
@@ -103,7 +108,7 @@ final class Headless {
 				$ctx = array_merge( Context::blank(), array( 'type' => 'home' ) );
 			} else {
 				$id = url_to_postid( $url );
-				if ( $id ) {
+				if ( $id && self::viewable( get_post( $id ) ) ) {
 					$ctx = Context::for_post( $id );
 				}
 			}

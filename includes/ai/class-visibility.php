@@ -18,6 +18,7 @@ defined( 'ABSPATH' ) || exit;
 final class Visibility {
 
 	const MAX  = 30; // Questions.
+	const TRIED = 'seo_suite_ai_visibility_tried'; // Question id => time of a check without a usable answer.
 	const WEEK = 10; // Checked per week.
 
 	/** What each crawler is for, as its operator describes it. */
@@ -204,22 +205,45 @@ final class Visibility {
 		return $r;
 	}
 
-	/** Up to 10 questions, at most once a week each. */
+	/** Is this about one answer, so that the next question can still be asked? */
+	private static function only_this( \WP_Error $e ) {
+		$data = (array) $e->get_error_data();
+		if ( 'seo_suite_ai_noweb' === $e->get_error_code() ) {
+			return isset( $data['status'] ) && 502 === (int) $data['status'];
+		}
+		return in_array( $e->get_error_code(), array( 'seo_suite_ai_empty', 'seo_suite_ai_refused', 'seo_suite_ai_blocked', 'seo_suite_ai_truncated', 'seo_suite_missing' ), true );
+	}
+
+	/** Up to 10 questions, at most once a week each. A question that gave no usable answer also waits a week. */
 	public static function weekly() {
 		global $wpdb;
 		if ( ! Settings::get( 'visibility_weekly' ) || ! Settings::is_configured() || Queue::paused() || ! Settings::supports( 'web' ) ) {
 			return 0;
 		}
+		$since = time() - (int) ( 6.5 * DAY_IN_SECONDS );
+		$tried = array_filter(
+			array_map( 'intval', (array) get_option( self::TRIED, array() ) ),
+			static function ( $at ) use ( $since ) {
+				return $at >= $since;
+			}
+		);
+		$skip  = $tried ? ' AND q.id NOT IN (' . implode( ',', array_map( 'intval', array_keys( $tried ) ) ) . ')' : '';
 		// phpcs:ignore WordPress.DB
-		$ids          = (array) $wpdb->get_col( $wpdb->prepare( 'SELECT q.id FROM `' . self::q() . '` q LEFT JOIN `' . self::c() . "` c ON c.question_id = q.id WHERE q.status = 'on' GROUP BY q.id HAVING MAX(c.checked_at) IS NULL OR MAX(c.checked_at) < %s ORDER BY MAX(c.checked_at) ASC LIMIT %d", gmdate( 'Y-m-d H:i:s', time() - 6.5 * DAY_IN_SECONDS ), self::WEEK ) );
+		$ids          = (array) $wpdb->get_col( $wpdb->prepare( 'SELECT q.id FROM `' . self::q() . '` q LEFT JOIN `' . self::c() . "` c ON c.question_id = q.id WHERE q.status = 'on'{$skip} GROUP BY q.id HAVING MAX(c.checked_at) IS NULL OR MAX(c.checked_at) < %s ORDER BY MAX(c.checked_at) ASC LIMIT %d", gmdate( 'Y-m-d H:i:s', $since ), self::WEEK ) );
 		$mode         = Budget::$mode;
 		Budget::$mode = 'visibility';
 		$n            = 0;
 		foreach ( $ids as $id ) {
-			if ( is_wp_error( self::check( (int) $id ) ) ) {
-				break;
+			$res = self::check( (int) $id );
+			if ( ! is_wp_error( $res ) ) {
+				$n++;
+				continue;
 			}
-			$n++;
+			if ( ! self::only_this( $res ) ) {
+				break; // The account, the budget or the service: the next question would fail too.
+			}
+			$tried[ (int) $id ] = time();
+			update_option( self::TRIED, $tried, false );
 		}
 		Budget::$mode = $mode;
 		return $n;

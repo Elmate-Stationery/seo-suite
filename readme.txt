@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -28,6 +28,14 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 1.0.2 =
+* Security: titles are escaped in the page title; text of pages with a password no longer appears in descriptions, schema, social tags or llms.txt; the headless endpoint shows only what any visitor may open; a regex redirect can no longer be led to another site.
+* Regex redirects: the target now replaces the whole address, also when the rule matches only a part of it, as in the .htaccess export. Patterns with | or @ work.
+* Robots rules of WordPress and other plugins are kept. Canonicals of split pages and of later pages of the posts page point to themselves. Titles with $ are printed in full.
+* Keyphrases with other scripts or quotes, and very long titles, are stored correctly. Keyphrases that were already damaged must be entered again.
+* Crawl optimization: searches with an apostrophe no longer loop, folders are not doubled, and parameters of shops and ads are kept.
+* Sitemaps follow the same index rules as the robots tag; all pages of the author sitemap are listed. IndexNow sends every queued address. One failed AI search question no longer stops the others.
 
 = 1.0.1 =
 * AI Agent: new design of its screens. Suggestions show the search result now and as suggested, grouped menu, clearer dashboard, settings by section, and better use on phones and with a keyboard. Nothing else changed.

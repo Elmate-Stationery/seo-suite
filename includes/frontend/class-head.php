@@ -39,7 +39,8 @@ final class Head {
 
 	public function document_title( $title ) {
 		$custom = Meta_Resolver::title();
-		return '' !== $custom ? $custom : $title;
+		// WordPress prints this value as it is, and a title can hold decoded text such as "<script>".
+		return '' !== $custom ? esc_html( $custom ) : $title;
 	}
 
 	/** Replace the first <title> in output for themes without title-tag support. */
@@ -48,7 +49,16 @@ final class Head {
 		if ( '' === $title || false === stripos( $html, '<title' ) ) {
 			return $html;
 		}
-		return preg_replace( '#<title[^>]*>.*?</title>#is', '<title>' . esc_html( $title ) . '</title>', $html, 1 );
+		// A callback: a title such as "Only $10" must not be read as a reference.
+		$out = preg_replace_callback(
+			'#<title[^>]*>.*?</title>#is',
+			static function () use ( $title ) {
+				return '<title>' . esc_html( $title ) . '</title>';
+			},
+			$html,
+			1
+		);
+		return null === $out ? $html : $out;
 	}
 
 	public function robots( $robots ) {
@@ -56,7 +66,14 @@ final class Head {
 			return $robots; // WordPress already forces noindex for the whole site.
 		}
 		$r = Meta_Resolver::robots();
-		unset( $robots['index'], $robots['noindex'], $robots['follow'], $robots['nofollow'], $robots['noarchive'], $robots['noimageindex'], $robots['nosnippet'], $robots['max-image-preview'], $robots['max-snippet'], $robots['max-video-preview'] );
+		// A restriction set by WordPress or another plugin is kept; the plugin's own choices are only added to it.
+		$none        = ! empty( $robots['none'] );
+		$r['index']  = $r['index'] && ! $none && empty( $robots['noindex'] );
+		$r['follow'] = $r['follow'] && ! $none && empty( $robots['nofollow'] );
+		foreach ( array( 'noarchive', 'noimageindex', 'nosnippet' ) as $flag ) {
+			$r[ $flag ] = $r[ $flag ] || ! empty( $robots[ $flag ] );
+		}
+		unset( $robots['none'], $robots['index'], $robots['noindex'], $robots['follow'], $robots['nofollow'], $robots['noarchive'], $robots['noimageindex'], $robots['nosnippet'], $robots['max-image-preview'], $robots['max-snippet'], $robots['max-video-preview'] );
 
 		$out = array();
 		if ( $r['index'] ) {

@@ -32,7 +32,7 @@ final class Blocks {
 
 	/** @return array[] Schema pieces for the given post. */
 	public static function pieces( \WP_Post $post, $page_id ) {
-		if ( ! has_blocks( $post ) ) {
+		if ( '' !== (string) $post->post_password || ! has_blocks( $post ) ) {
 			return array();
 		}
 		$blocks = parse_blocks( $post->post_content );

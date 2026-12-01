@@ -48,6 +48,54 @@ final class Store {
 		return $input;
 	}
 
+	/** The pattern of a regex redirect. The delimiter cannot occur in an address, so nothing needs escaping. */
+	private static function pattern( $origin ) {
+		return "\x01" . str_replace( "\x01", '', (string) $origin ) . "\x01i";
+	}
+
+	/**
+	 * Where a regex redirect leads for this path, or null when it does not apply. The whole target replaces the whole
+	 * address. Captured text fills $1, ${1} or \1, and can never change the site the target names.
+	 *
+	 * @return string|null
+	 */
+	public static function match_regex( array $row, $path ) {
+		if ( 1 !== @preg_match( self::pattern( $row['origin'] ), $path, $m ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			return null;
+		}
+		return in_array( (int) $row['type'], array( 410, 451 ), true ) ? '' : self::expand( (string) $row['target'], $m );
+	}
+
+	private static function expand( $target, array $m ) {
+		$ref = '/\$\{(\d{1,2})\}|\$(\d{1,2})|\\\\(\d{1,2})/';
+		$to  = preg_replace_callback(
+			$ref,
+			static function ( $g ) use ( $m ) {
+				$n = (int) end( $g );
+				return isset( $m[ $n ] ) ? $m[ $n ] : '';
+			},
+			$target
+		);
+		$to = preg_replace( '/[\x00-\x20]+/', '', (string) $to );
+		if ( ! preg_match( '#^(?:https?:)?//([^/?\#]*)#i', $target, $h ) ) {
+			return home_url( '/' . ltrim( $to, '/\\' ) );
+		}
+		$host = strtolower( preg_replace( '/:\d+$/', '', $h[1] ) );
+		$real = strtolower( (string) wp_parse_url( $to, PHP_URL_HOST ) );
+		if ( ! preg_match( $ref, $host ) ) {
+			return $host === $real ? $to : null;
+		}
+		if ( ! preg_match( '/^[a-z0-9.-]+$/', $real ) ) {
+			return null;
+		}
+		$parts = preg_split( $ref, $host );
+		$end   = end( $parts );
+		if ( '' !== $end ) { // https://$1.example.com/
+			return '.' === $end[0] && false !== strpos( $end, '.', 1 ) && substr( $real, -strlen( $end ) ) === $end ? $to : null;
+		}
+		return $parts[0] === $real ? $to : null; // https://example.com$1
+	}
+
 	/**
 	 * Validate and normalise a redirect row.
 	 *
@@ -65,7 +113,7 @@ final class Store {
 		}
 
 		if ( 'regex' === $format ) {
-			if ( false === @preg_match( '@' . str_replace( '@', '\@', $origin ) . '@i', '' ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			if ( false === @preg_match( self::pattern( $origin ), '' ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
 				return new \WP_Error( 'seo_suite_bad_regex', __( 'That regular expression is not valid.', 'seo-suite' ), array( 'status' => 400 ) );
 			}
 		} else {

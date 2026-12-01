@@ -13,6 +13,16 @@ defined( 'ABSPATH' ) || exit;
 
 final class Crawl_Cleanup {
 
+	/** Parameters of shops, ads and WordPress itself: without them carts, orders, filters and ad measuring break. */
+	const KEEP = '/^(?:'
+		. 'add-to-cart|quantity|variation_id|product_id|attribute_.+|wc-ajax|wc-api|remove_item|removed_item|undo_item|apply_coupon|coupon-code|'
+		. 'key|order|order_id|order_again|pay_for_order|cancel_order|redirect|redirect_status|payment_intent.*|download_file|email|uid|'
+		. 'orderby|min_price|max_price|filter_.+|query_type_.+|rating_filter|stock_status|on_sale|product-page|query-.+|'
+		. 'login|show-reset-form|reset-link-sent|password-reset|loggedout|action|token|_wpnonce|nonce|currency|lang|'
+		. 'utm_.+|gclid|gbraid|wbraid|gad_.+|gclsrc|dclid|fbclid|msclkid|ttclid|twclid|li_fat_id|epik|srsltid|mc_cid|mc_eid|_ga|_gl|'
+		. 'replytocom|unapproved|moderation-hash|preview_.+|customize_.+|elementor.*|fl_builder|et_fb|rest_route|doing_wp_cron'
+		. ')$/i';
+
 	/** @var array */
 	private $o = array();
 
@@ -164,6 +174,15 @@ final class Crawl_Cleanup {
 		return array( (string) wp_parse_url( $uri, PHP_URL_PATH ), (string) wp_parse_url( $uri, PHP_URL_QUERY ) );
 	}
 
+	/** The full address of a request path. The path already holds the folder WordPress is installed in. */
+	private static function absolute( $path ) {
+		$base = rtrim( (string) wp_parse_url( home_url(), PHP_URL_PATH ), '/' );
+		if ( '' !== $base && 0 === stripos( $path . '/', $base . '/' ) ) {
+			$path = substr( $path, strlen( $base ) );
+		}
+		return home_url( '/' . ltrim( (string) $path, '/' ) );
+	}
+
 	private function clean_campaign_urls() {
 		list( $path, $query ) = $this->current_url_parts();
 		if ( '' === $query ) {
@@ -180,7 +199,7 @@ final class Crawl_Cleanup {
 		if ( ! $utm ) {
 			return;
 		}
-		$url = home_url( $path ) . ( $vars ? '?' . http_build_query( $vars ) : '' ) . '#' . http_build_query( $utm );
+		$url = self::absolute( $path ) . ( $vars ? '?' . http_build_query( $vars ) : '' ) . '#' . http_build_query( $utm );
 		wp_safe_redirect( $url, 301, 'SEO Suite' );
 		exit;
 	}
@@ -197,11 +216,16 @@ final class Crawl_Cleanup {
 		$allowed = array_merge( (array) $wp->public_query_vars, array( 'p', 'page_id', 'paged', 'preview', 's', 'cpage' ) );
 		$allowed = apply_filters( 'seo_suite_allowed_query_vars', $allowed );
 		parse_str( $query, $vars );
-		$clean = array_intersect_key( $vars, array_flip( $allowed ) );
+		$clean = array();
+		foreach ( $vars as $k => $v ) {
+			if ( in_array( (string) $k, $allowed, true ) || preg_match( self::KEEP, (string) $k ) ) {
+				$clean[ $k ] = $v;
+			}
+		}
 		if ( count( $clean ) === count( $vars ) ) {
 			return;
 		}
-		wp_safe_redirect( home_url( $path ) . ( $clean ? '?' . http_build_query( $clean ) : '' ), 301, 'SEO Suite' );
+		wp_safe_redirect( self::absolute( $path ) . ( $clean ? '?' . http_build_query( $clean ) : '' ), 301, 'SEO Suite' );
 		exit;
 	}
 
@@ -210,7 +234,7 @@ final class Crawl_Cleanup {
 		if ( is_admin() || ! $query->is_main_query() || ! $query->is_search() ) {
 			return;
 		}
-		$orig = (string) $query->get( 's' );
+		$orig = wp_unslash( (string) $query->get( 's' ) ); // WordPress adds slashes to it.
 		$s    = $orig;
 		$o    = $this->o;
 

@@ -94,9 +94,12 @@ final class Replace_Vars {
 				if ( ! $post ) {
 					return '';
 				}
+				if ( Context::has_password( $post ) ) {
+					return '';
+				}
 				return '' !== trim( $post->post_excerpt ) ? Text::plain( $post->post_excerpt ) : Text::truncate( $post->post_content, 156 );
 			case 'excerpt_only':
-				return $post ? Text::plain( $post->post_excerpt ) : '';
+				return $post && ! Context::has_password( $post ) ? Text::plain( $post->post_excerpt ) : '';
 			case 'primary_category':
 				if ( $post ) {
 					$t = Primary_Term::term( $post->ID, 'category' );
@@ -174,7 +177,7 @@ final class Replace_Vars {
 				}
 				return 'pt_single' === $name ? $obj->labels->singular_name : $obj->labels->name;
 			case 'caption':
-				return ( $post && 'attachment' === $post->post_type ) ? Text::plain( $post->post_excerpt ) : '';
+				return ( $post && 'attachment' === $post->post_type && ! Context::has_password( $post ) ) ? Text::plain( $post->post_excerpt ) : '';
 			case 'archive_title':
 				return wp_strip_all_tags( get_the_archive_title() );
 			default:

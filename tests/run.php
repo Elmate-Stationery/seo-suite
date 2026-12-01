@@ -35,6 +35,9 @@ use SEO_Suite\AI\Provider_Openai;
 use SEO_Suite\AI\Queue;
 use SEO_Suite\AI\Secrets;
 use SEO_Suite\AI\Store;
+use SEO_Suite\Meta;
+use SEO_Suite\Redirects\Store as Redirects;
+use SEO_Suite\Technical\Crawl_Cleanup;
 
 if ( 'cli' !== PHP_SAPI ) {
 	exit;
@@ -881,6 +884,82 @@ oak bed	10-100	Low" );
 		$r = Batch::parse( '{"custom_id":"row-7","result":{"type":"succeeded"}}' . "\n" . 'broken' . "\n" . '{"custom_id":"x","result":{}}' );
 		T::same( array( 7 ), array_keys( $r ), 'rows' );
 	};
+
+/* 1.0.2 */
+
+$hidden = static function ( $class, $method, ...$args ) {
+	$m = new ReflectionMethod( $class, $method );
+	if ( PHP_VERSION_ID < 80100 ) {
+		$m->setAccessible( true );
+	}
+	return $m->invoke( null, ...$args );
+};
+
+$tests['regex redirect: the target replaces the whole address'] = static function () {
+	$go = static function ( $origin, $target, $path, $type = 301 ) {
+		return Redirects::match_regex( array( 'origin' => $origin, 'target' => $target, 'type' => $type ), $path );
+	};
+	T::same( 'https://example.test/new/a', $go( '^/old/(.*)', '/new/$1', '/old/a' ), 'capture' );
+	T::same( 'https://example.test/new', $go( '/old', '/new', '/x/old/y' ), 'part of the address' );
+	T::same( 'https://example.test/b-a/', $go( '^/(a)/(b)', '/\2-$' . '{1}/', '/a/b' ), 'other references' );
+	T::same( 'https://example.test/n', $go( '^/(a|b)$', '/n', '/b' ), 'alternatives' );
+	T::same( 'https://example.test/n', $go( '^/@me', '/n', '/@me' ), 'at sign' );
+	T::same( null, $go( '^/(a|b)$', '/n', '/c' ), 'no match' );
+	T::same( null, $go( '^/(', '/n', '/c' ), 'broken rule' );
+	T::same( '', $go( '^/gone', '', '/gone', 410 ), 'gone' );
+	T::same( false, is_array( Redirects::sanitize( array( 'format' => 'regex', 'origin' => '^/(', 'target' => '/a' ) ) ), 'broken rule refused' );
+	T::same( true, is_array( Redirects::sanitize( array( 'format' => 'regex', 'origin' => '^/a@(b|c)', 'target' => '/a' ) ) ), 'good rule accepted' );
+};
+
+$tests['regex redirect: a visitor can not choose the site'] = static function () {
+	$go = static function ( $origin, $target, $path ) {
+		return Redirects::match_regex( array( 'origin' => $origin, 'target' => $target, 'type' => 301 ), $path );
+	};
+	T::same( 'https://example.test/evil.example/x', $go( '^/o(.*)', '$1', '/o//evil.example/x' ), 'two slashes' );
+	T::same( 'https://example.test/evil.example/x', $go( '^/o/(.*)', '/$1', '/o//evil.example/x' ), 'slash and capture' );
+	T::same( 'https://example.test/evil.example', $go( '^/o/(.*)', '/$1', '/o/\evil.example' ), 'backslash' );
+	T::same( 'https://example.test/https://evil.example', $go( '^/o/(.*)', '/$1', '/o/https://evil.example' ), 'whole address' );
+	T::same( 'https://shop.test/a', $go( '^/o(/.*)', 'https://shop.test$1', '/o/a' ), 'own host' );
+	T::same( null, $go( '^/o(.*)', 'https://shop.test$1', '/o.evil.example' ), 'longer host' );
+	T::same( null, $go( '^/o(.*)', 'https://shop.test$1', '/o@evil.example' ), 'user part' );
+	T::same( null, $go( '^/o/(.*)', 'https://$1', '/o/evil.example' ), 'whole host' );
+	T::same( 'https://de.shop.test/', $go( '^/o/(.*)', 'https://$1.shop.test/', '/o/de' ), 'subdomain' );
+	T::same( null, $go( '^/o/(.*)', 'https://$1.shop.test/', '/o/evil.example/x' ), 'subdomain with a slash' );
+	T::same( null, $go( '^/o/(.*)', 'https://$1.shop.test/', '/o/evil.example\x' ), 'subdomain with a backslash' );
+	T::same( null, $go( '^/o/(.*)', 'https://www.$1.com/', '/o/evil' ), 'only a country ending' );
+};
+
+$tests['meta: other scripts, quotes and backslashes survive'] = static function () {
+	T::post( 5 );
+	foreach ( array( 'ঢাকা চা', '5" pipe', 'a\b' ) as $word ) {
+		Meta::set_post( 5, 'extra_kw', wp_json_encode( array( array( 'keyword' => $word, 'synonyms' => '' ) ) ) );
+		$kw = json_decode( get_post_meta( 5, '_seo_extra_kw', true ), true );
+		T::same( $word, $kw[0]['keyword'], $word );
+	}
+	Meta::set_post( 5, 'focuskw', 'a\b "c"' );
+	T::same( 'a\b "c"', get_post_meta( 5, '_seo_focuskw', true ), 'plain text' );
+};
+
+$tests['crawl cleanup: shop and ad parameters stay'] = static function () use ( $hidden ) {
+	foreach ( array( 'add-to-cart', 'attribute_pa_size', 'variation_id', 'key', 'wc-ajax', 'filter_color', 'gclid', 'fbclid', 'utm_source', '_wpnonce' ) as $k ) {
+		T::same( 1, preg_match( Crawl_Cleanup::KEEP, $k ), $k );
+	}
+	foreach ( array( 'foo', 'xkey', 'attribute_', 'ref', 'sid' ) as $k ) {
+		T::same( 0, preg_match( Crawl_Cleanup::KEEP, $k ), $k );
+	}
+	T::same( 'https://example.test/a/', $hidden( Crawl_Cleanup::class, 'absolute', '/a/' ), 'address' );
+};
+
+$tests['ai search: only one answer or the whole service'] = static function () use ( $hidden ) {
+	$is = static function ( $code, $status ) use ( $hidden ) {
+		return $hidden( Visibility::class, 'only_this', new WP_Error( $code, 'x', array( 'status' => $status ) ) );
+	};
+	T::same( true, $is( 'seo_suite_ai_noweb', 502 ), 'no sources' );
+	T::same( false, $is( 'seo_suite_ai_noweb', 400 ), 'provider without web search' );
+	T::same( true, $is( 'seo_suite_ai_refused', 502 ), 'refused' );
+	T::same( false, $is( 'seo_suite_ai_limit', 429 ), 'budget' );
+	T::same( false, $is( 'seo_suite_ai_http', 500 ), 'service' );
+};
 
 foreach ( $tests as $name => $test ) {
 	T::$name = $name;

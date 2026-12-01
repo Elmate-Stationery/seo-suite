@@ -115,6 +115,28 @@ final class Index_Now {
 
 	/** Send what is due. @return array{sent:int,code:int} */
 	public static function send() {
+		$out = self::send_due();
+		self::plan();
+		return $out;
+	}
+
+	/** Come back when the next queued address is due: after a failed try, or when more waited than fit in one request. */
+	private static function plan() {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$due = $wpdb->get_var( 'SELECT MIN(next_at) FROM `' . Database::table( 'indexnow' ) . "` WHERE status = 'queued'" );
+		if ( ! $due || ! self::allowed() ) {
+			return;
+		}
+		$in   = max( MINUTE_IN_SECONDS, strtotime( $due . ' UTC' ) - time() + 1 );
+		$next = wp_next_scheduled( self::CRON );
+		if ( $next && $next > time() + $in ) {
+			wp_unschedule_event( $next, self::CRON );
+		}
+		self::schedule( $in );
+	}
+
+	private static function send_due() {
 		global $wpdb;
 		$t   = Database::table( 'indexnow' );
 		$now = gmdate( 'Y-m-d H:i:s' );
@@ -155,9 +177,6 @@ final class Index_Now {
 			$wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET status = %s, code = %d, note = %s, tries = %d, next_at = %s WHERE id = %d", $again ? 'queued' : 'failed', $code, substr( $note, 0, 190 ), $tries, gmdate( 'Y-m-d H:i:s', time() + max( $wait, $after ) ), (int) $r['id'] ) );
 		}
 		// phpcs:enable
-		if ( $retry ) {
-			self::schedule( 11 * MINUTE_IN_SECONDS );
-		}
 		return array( 'sent' => 0, 'code' => $code );
 	}
 

@@ -78,7 +78,7 @@ final class Woocommerce {
 			'@id'         => $url . '#product',
 			'name'        => $p->get_name(),
 			'url'         => $url,
-			'description' => wp_strip_all_tags( $p->get_short_description() ? $p->get_short_description() : $p->get_description() ),
+			'description' => \SEO_Suite\Frontend\Context::has_password( $ctx['post'] ) ? '' : wp_strip_all_tags( $p->get_short_description() ? $p->get_short_description() : $p->get_description() ),
 			'sku'         => $p->get_sku(),
 			'image'       => wp_get_attachment_url( $p->get_image_id() ),
 			'mainEntityOfPage' => array( '@id' => $url . '#webpage' ),

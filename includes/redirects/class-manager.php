@@ -55,10 +55,10 @@ final class Manager {
 
 		if ( ! $row ) {
 			$full = $path . ( '' !== $query ? '?' . $query : '' );
-			foreach ( Store::active_regex() as $r ) {
-				$pattern = '@' . str_replace( '@', '\@', $r['origin'] ) . '@i';
-				if ( @preg_match( $pattern, $full, $m ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
-					$r['target'] = in_array( (int) $r['type'], array( 410, 451 ), true ) ? '' : preg_replace( $pattern, $r['target'], $full, 1 );
+			foreach ( (array) Store::active_regex() as $r ) {
+				$to = Store::match_regex( $r, $full );
+				if ( null !== $to ) {
+					$r['target'] = $to;
 					$row         = $r;
 					break;
 				}
