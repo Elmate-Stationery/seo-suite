@@ -80,6 +80,12 @@ final class Installer {
 			Indexables\Link_Check::restart();
 		}
 
+		// 1.0.2: text of pages with a password and pages hidden from search must leave stored files at once.
+		if ( $previous && version_compare( (string) $previous, '1.0.2', '<' ) ) {
+			Technical\Llms_Txt::invalidate();
+			Technical\Sitemaps::invalidate();
+		}
+
 		update_option( 'seo_suite_version', SEO_SUITE_VERSION, false );
 		update_option( 'seo_suite_flush_rewrite', 1, false );
 		if ( false === get_option( 'seo_suite_first_activated_on', false ) ) {

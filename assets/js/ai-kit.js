@@ -12,7 +12,7 @@
 		return h( 'span', { 'class': 'seo-form__status', role: 'status', 'aria-live': 'polite' } );
 	}
 	function grid( head, rows ) {
-		return h( 'div', { 'class': 'seo-table-wrap' }, h( 'table', { 'class': 'seo-ai-table' },
+		return h( 'div', { 'class': 'seo-table-wrap' }, h( 'table', { 'class': 'seo-ai-table' + ( head.length > 3 ? ' is-wide' : '' ) },
 			h( 'thead', null, h( 'tr', null, head.map( function ( t ) { return h( 'th', { text: t } ); } ) ) ),
 			h( 'tbody', null, rows.map( function ( r ) { return h( 'tr', null, r.map( function ( c ) { return h( 'td', null, c ); } ) ); } ) )
 		) );
@@ -23,6 +23,11 @@
 	function select( options, value, onChange ) {
 		var s = h( 'select', { 'class': 'seo-input', onChange: function () { if ( onChange ) { onChange( s.value ); } } }, options.map( function ( o ) { return h( 'option', { value: o[ 0 ], text: o[ 1 ] } ); } ) );
 		s.value = value;
+		// Filters have no visible label: name them for screen readers, unless a label holds them.
+		setTimeout( function () {
+			var first = options[ 0 ];
+			if ( ! s.getAttribute( 'aria-label' ) && ! ( s.labels && s.labels.length ) ) { s.setAttribute( 'aria-label', first && first[ 0 ] === '' && first[ 1 ].indexOf( ' ' ) > 0 ? first[ 1 ] : __( 'Show' ) ); }
+		}, 0 );
 		return s;
 	}
 	function field( label, input, help ) {
@@ -57,9 +62,9 @@
 		var per = d.per || 25, pages = Math.ceil( d.total / per ), page = Number( state.page || 1 );
 		if ( pages < 2 ) { return; }
 		out.appendChild( h( 'div', { 'class': 'seo-ai-row' },
-			page > 1 ? btn( '‹', '', function () { state.page = page - 1; load(); } ) : null,
-			h( 'span', { text: page + ' / ' + pages } ),
-			page < pages ? btn( '›', '', function () { state.page = page + 1; load(); } ) : null ) );
+			page > 1 ? btn( __( 'Previous' ), '', function () { state.page = page - 1; load(); } ) : null,
+			h( 'span', { text: fmt( 'Page %d of %d', page, pages ) } ),
+			page < pages ? btn( __( 'Next' ), '', function () { state.page = page + 1; load(); } ) : null ) );
 	}
 	/** Button that posts and then calls done( response ). */
 	function action( label, path, body, done, msg, cls, confirmText ) {

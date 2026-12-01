@@ -115,10 +115,12 @@ final class Store {
 	/** Queued rows, plus rows a crashed worker left in "running". */
 	public static function next_queued( $limit ) {
 		global $wpdb;
+		// Pages meant for a batch wait for it.
+		$skip = Batch::on() ? ' AND NOT ( ' . self::BATCHABLE . ' )' : '';
 		$t   = self::t( 'ai_proposals' );
 		$cut = gmdate( 'Y-m-d H:i:s', time() - self::STALE_AFTER );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE status = 'queued' OR (status = 'running' AND updated_at < %s) ORDER BY (run_mode IN (" . self::URGENT . ")) DESC, id ASC LIMIT %d", $cut, (int) $limit ), ARRAY_A );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE (status = 'queued' OR (status = 'running' AND updated_at < %s)){$skip} ORDER BY (run_mode IN (" . self::URGENT . ")) DESC, id ASC LIMIT %d", $cut, (int) $limit ), ARRAY_A );
 		return array_map( array( __CLASS__, 'decode' ), (array) $rows );
 	}
 
@@ -132,6 +134,29 @@ final class Store {
 		$cut = gmdate( 'Y-m-d H:i:s', time() - self::STALE_AFTER );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		return 1 === (int) $wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET status = 'running', updated_at = %s WHERE id = %d AND (status = 'queued' OR (status = 'running' AND updated_at < %s))", self::now(), (int) $id, $cut ) );
+	}
+
+	const BATCHABLE = "object_type = 'post' AND run_mode IN ('scan','bulk') AND COALESCE(payload,'') NOT LIKE '%%\"nobatch\"%%'";
+
+	/** Queued rows that may go into a batch. */
+	public static function for_batch( $limit ) {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return array_map( array( __CLASS__, 'decode' ), (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE status = 'queued' AND " . self::BATCHABLE . ' ORDER BY id ASC LIMIT %d', (int) $limit ), ARRAY_A ) );
+	}
+
+	/** Rows that only a batch will handle. */
+	public static function batch_waiting() {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$t}` WHERE status = 'queued' AND " . str_replace( '%%', '%', self::BATCHABLE ) );
+	}
+
+	public static function touch( $id ) {
+		global $wpdb;
+		$wpdb->update( self::t( 'ai_proposals' ), array( 'updated_at' => self::now() ), array( 'id' => (int) $id, 'status' => 'running' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 	}
 
 	public static function open_id( $object_id, $type = 'post' ) {
@@ -168,36 +193,80 @@ final class Store {
 
 	/* Log ---------------------------------------------------------------- */
 
-	public static function log( $kind, $object_id, $provider, $model, $tokens_in, $tokens_out, $ok, $error = '' ) {
+	/** Write a request down before it is sent. @return int 0 when that failed. */
+	public static function open_log( array $for, $provider, $model, $cost ) {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->insert(
+		$ok = $wpdb->insert(
 			self::t( 'ai_log' ),
 			array(
-				'kind'       => substr( (string) $kind, 0, 16 ),
-				'object_id'  => (int) $object_id,
-				'provider'   => (string) $provider,
+				'kind'       => substr( (string) $for['kind'], 0, 16 ),
+				'object_id'  => (int) $for['object'],
+				'provider'   => substr( (string) $provider, 0, 16 ),
 				'model'      => substr( (string) $model, 0, 80 ),
-				'tokens_in'  => (int) $tokens_in,
-				'tokens_out' => (int) $tokens_out,
-				'ok'         => $ok ? 1 : 0,
-				'error'      => substr( (string) $error, 0, 500 ),
-				'cost'       => Budget::cost( $model, $tokens_in, $tokens_out ),
+				'tokens_in'  => 0,
+				'tokens_out' => 0,
+				'ok'         => 0,
+				'error'      => '',
+				'cost'       => null === $cost ? null : (float) $cost,
 				'mode'       => substr( (string) Budget::$mode, 0, 16 ),
+				'task'       => substr( (string) $for['task'], 0, 40 ),
+				'user_id'    => get_current_user_id(),
+				'searches'   => 0,
+				'state'      => 'open',
 				'created_at' => self::now(),
 			)
 		);
+		return $ok ? (int) $wpdb->insert_id : 0;
 	}
 
-	/** Requests made since 00:00 UTC (the test button is free), all or of one kind of work. */
-	public static function usage_today( $mode = '' ) {
+	/** The request was answered, refused or lost. */
+	public static function close_log( $id, array $fields ) {
+		global $wpdb;
+		$wpdb->update( self::t( 'ai_log' ), $fields, array( 'id' => (int) $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	/** It was not sent after all. */
+	public static function drop_log( $id ) {
+		global $wpdb;
+		$wpdb->delete( self::t( 'ai_log' ), array( 'id' => (int) $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	/** Was a request of this task sent whose answer never arrived? */
+	public static function lost( $task ) {
 		global $wpdb;
 		$t = self::t( 'ai_log' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE task = %s AND state = 'open'", $task ) );
+	}
+
+	/** Those requests stay counted with the reserved amount. */
+	public static function give_up( $task ) {
+		global $wpdb;
+		$wpdb->update( self::t( 'ai_log' ), array( 'state' => 'unsure', 'error' => 'no answer recorded' ), array( 'task' => $task, 'state' => 'open' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	/** Take back what still waits. @return int */
+	public static function cancel_queued( $note ) {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->query( $wpdb->prepare( "UPDATE `{$t}` SET status = 'cancelled', next_at = NULL, note = %s, updated_at = %s WHERE status = 'queued' OR (status = 'failed' AND next_at IS NOT NULL)", $note, self::now() ) );
+	}
+
+	/** Requests sent since 00:00 UTC: all, of one kind of work, or the connection tests. Each attempt counts. */
+	public static function usage_today( $mode = '', $kind = '' ) {
+		global $wpdb;
+		$t = self::t( 'ai_log' );
+		$d = gmdate( 'Y-m-d 00:00:00' );
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		if ( '' !== $mode ) {
-			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE kind <> 'test' AND created_at >= %s AND mode = %s", gmdate( 'Y-m-d 00:00:00' ), $mode ) );
+		if ( '' !== $kind ) {
+			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE kind = %s AND created_at >= %s", $kind, $d ) );
 		}
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE kind <> 'test' AND created_at >= %s", gmdate( 'Y-m-d 00:00:00' ) ) );
+		if ( '' !== $mode ) {
+			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE kind NOT IN ('test','keyword') AND created_at >= %s AND mode = %s", $d, $mode ) );
+		}
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$t}` WHERE kind NOT IN ('test','keyword') AND created_at >= %s", $d ) );
 		// phpcs:enable
 	}
 
@@ -238,8 +307,10 @@ final class Store {
 		$log  = self::t( 'ai_log' );
 		$prop = self::t( 'ai_proposals' );
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// Nobody came back for these; what they cost is unknown, so the booked amount stays.
+		$wpdb->query( $wpdb->prepare( "UPDATE `{$log}` SET state = 'unsure', error = 'no answer recorded' WHERE state = 'open' AND created_at < %s", gmdate( 'Y-m-d H:i:s', time() - 2 * DAY_IN_SECONDS ) ) );
 		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$log}` WHERE created_at < %s", gmdate( 'Y-m-d H:i:s', time() - 400 * DAY_IN_SECONDS ) ) );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('rejected','skipped','failed','outdated','replaced','preview') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 180 * DAY_IN_SECONDS ) ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('rejected','skipped','failed','outdated','replaced','preview','cancelled') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 180 * DAY_IN_SECONDS ) ) );
 		$wpdb->query( $wpdb->prepare( "UPDATE `{$prop}` SET status = 'outdated', note = %s, updated_at = %s WHERE status = 'pending' AND run_mode IN ('scan','publish') AND updated_at < %s", __( 'Waited more than 60 days.', 'seo-suite' ), self::now(), gmdate( 'Y-m-d H:i:s', time() - 60 * DAY_IN_SECONDS ) ) );
 		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$prop}` WHERE status IN ('applied','reverted') AND updated_at < %s", gmdate( 'Y-m-d H:i:s', time() - 730 * DAY_IN_SECONDS ) ) );
 		// phpcs:enable

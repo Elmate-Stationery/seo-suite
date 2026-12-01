@@ -34,7 +34,18 @@ final class Menu {
 			'bulk-editor'  => array( self::SLUG . '-bulk-editor', __( 'Bulk editor', 'seo-suite' ), Capabilities::BULK ),
 			'ai-agent'     => array( self::SLUG . '-ai-agent', __( 'AI Agent', 'seo-suite' ), current_user_can( Capabilities::MANAGE ) ? Capabilities::MANAGE : Capabilities::REVIEW ),
 			'support'      => array( self::SLUG . '-support', __( 'Support', 'seo-suite' ), Capabilities::MANAGE ),
+			'help'         => array( self::SLUG . '-help', __( 'Help', 'seo-suite' ), self::any_cap() ),
 		);
+	}
+
+	/** For screens every user of SEO Suite may open: the first of its capabilities this user has. */
+	private static function any_cap() {
+		foreach ( array( Capabilities::MANAGE, Capabilities::BULK, Capabilities::REDIRECTS, Capabilities::REVIEW ) as $cap ) {
+			if ( current_user_can( $cap ) ) {
+				return $cap;
+			}
+		}
+		return Capabilities::MANAGE;
 	}
 
 	public static function url( $page = 'general', array $args = array() ) {
@@ -44,21 +55,13 @@ final class Menu {
 	}
 
 	public function add_menus() {
-		$top_cap = Capabilities::MANAGE;
-		foreach ( array( Capabilities::MANAGE, Capabilities::BULK, Capabilities::REDIRECTS, Capabilities::REVIEW ) as $cap ) {
-			if ( current_user_can( $cap ) ) {
-				$top_cap = $cap;
-				break;
-			}
-		}
-
 		$badge = Alerts::badge_count();
 		$label = 'SEO' . ( $badge ? ' <span class="update-plugins count-' . (int) $badge . '"><span class="plugin-count">' . (int) $badge . '</span></span>' : '' );
 
 		add_menu_page(
 			__( 'SEO Suite', 'seo-suite' ),
 			$label,
-			$top_cap,
+			self::any_cap(),
 			self::SLUG,
 			array( $this, 'render_general' ),
 			self::icon(),
@@ -78,7 +81,11 @@ final class Menu {
 	}
 
 	public function action_links( $links ) {
-		array_unshift( $links, '<a href="' . esc_url( self::url( 'settings' ) ) . '">' . esc_html__( 'Settings', 'seo-suite' ) . '</a>' );
+		array_unshift(
+			$links,
+			'<a href="' . esc_url( self::url( 'settings' ) ) . '">' . esc_html__( 'Settings', 'seo-suite' ) . '</a>',
+			'<a href="' . esc_url( Help::url() ) . '">' . esc_html__( 'Help', 'seo-suite' ) . '</a>'
+		);
 		return $links;
 	}
 
@@ -187,5 +194,18 @@ final class Menu {
 
 	public function render_support() {
 		View::render( 'support', array( 'tables' => Database::status() ) );
+	}
+
+	public function render_help() {
+		// phpcs:ignore WordPress.Security.NonceVerification
+		$query = isset( $_GET['q'] ) && is_string( $_GET['q'] ) ? Help::query( sanitize_text_field( wp_unslash( $_GET['q'] ) ) ) : '';
+		View::render(
+			'help',
+			array(
+				'doc'     => self::arg( 'doc', array_keys( Help::visible() ), Help::HOME ),
+				'query'   => $query,
+				'results' => Help::search( $query ),
+			)
+		);
 	}
 }

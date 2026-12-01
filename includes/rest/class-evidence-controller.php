@@ -193,9 +193,6 @@ final class Evidence_Controller {
 		if ( ! in_array( $type, array( 'post', 'term' ), true ) || ! Urls::can_edit( $type, (int) $b['id'] ) ) {
 			return new \WP_Error( 'seo_suite_forbidden', __( 'You cannot edit this content.', 'seo-suite' ), array( 'status' => 403 ) );
 		}
-		$level = (int) $b['level'] ? 3 : 0;
-		Stability::save( $type, (int) $b['id'], array( 'protection' => $level, 'protect_why' => $level ? mb_substr( sanitize_text_field( (string) $b['why'] ), 0, 190 ) : '' ) );
-		Audit::log( 'protection', array( 'level' => $level ), $type, (int) $b['id'] );
-		return Stability::protection( $type, (int) $b['id'] );
+		return Stability::set_by_hand( $type, (int) $b['id'], (bool) (int) $b['level'], is_scalar( $b['why'] ) ? (string) $b['why'] : '' );
 	}
 }

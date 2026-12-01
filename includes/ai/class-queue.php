@@ -15,7 +15,6 @@ final class Queue {
 
 	const CRON     = 'seo_suite_ai_tick';
 	const SCHEDULE = 'seo_suite_ai_5min';
-	const LOCK     = 'seo_suite_ai_lock';
 	const PAUSE    = 'seo_suite_ai_pause';
 
 	/** How often one page may hit a temporary service error before it is marked as failed. */
@@ -41,7 +40,7 @@ final class Queue {
 	}
 
 	public function maybe_schedule() {
-		$on = Settings::get( 'enabled' ) && Settings::is_configured();
+		$on = Settings::automatic() && Settings::is_configured();
 		if ( $on && ! wp_next_scheduled( self::CRON ) ) {
 			wp_schedule_event( time() + 60, self::SCHEDULE, self::CRON );
 		} elseif ( ! $on ) {
@@ -163,7 +162,7 @@ final class Queue {
 		if ( Applier::$busy || 'publish' !== $new || 'publish' === $old ) {
 			return;
 		}
-		if ( ! Settings::get( 'enabled' ) || ! Settings::get( 'auto_on_publish' ) || ! Settings::is_configured() ) {
+		if ( ! Settings::automatic() || ! Settings::get( 'auto_on_publish' ) || ! Settings::is_configured() ) {
 			return;
 		}
 		self::enqueue( $post->ID, 'publish' );
@@ -238,12 +237,17 @@ final class Queue {
 		return array_merge( array( 'manual' => false, 'message' => '', 'since' => 0, 'until' => 0, 'fails' => 1 ), $state );
 	}
 
-	/** The problem that is blocking the queue right now, or null. */
+	/** What is blocking the queue right now, or null. A pause set by a person comes first. */
 	public static function paused() {
+		$held = Gate::held();
+		if ( $held ) {
+			return array( 'reason' => 'held', 'manual' => true, 'message' => '' !== $held['why'] ? $held['why'] : __( 'Paused by an administrator.', 'seo-suite' ), 'since' => (int) $held['at'], 'until' => 0, 'fails' => 1, 'by' => (int) $held['by'] );
+		}
 		$state = self::pause_state();
 		return $state && ( $state['manual'] || $state['until'] > time() ) ? $state : null;
 	}
 
+	/** The service works again. Does not lift a pause set by a person. */
 	public static function resume() {
 		if ( self::pause_state() ) {
 			delete_option( self::PAUSE );
@@ -253,48 +257,73 @@ final class Queue {
 	/* Worker -------------------------------------------------------------- */
 
 	public function tick() {
-		if ( ! Settings::get( 'enabled' ) || ! Settings::is_configured() || self::paused() || get_transient( self::LOCK ) ) {
+		if ( ! Settings::automatic() || ! Settings::is_configured() || Gate::stopped() || self::paused() ) {
 			return;
 		}
-		set_transient( self::LOCK, 1, Store::STALE_AFTER );
 		if ( function_exists( 'set_time_limit' ) ) {
 			@set_time_limit( 600 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		}
-		try {
-			$result = self::process( (int) Settings::get( 'batch_size' ) );
-			if ( 0 === $result['remaining'] && ! $result['limit'] && ! $result['paused'] && Settings::get( 'auto_scan' ) ) {
-				$done = (int) get_option( 'seo_suite_ai_scan_done', 0 );
-				if ( 0 === $done || time() - $done > WEEK_IN_SECONDS ) {
-					self::scan_chunk();
-				}
+		$result = self::process( (int) Settings::get( 'batch_size' ) );
+		if ( $result['limit'] || $result['paused'] || $result['busy'] ) {
+			return;
+		}
+		if ( Batch::on() ) {
+			Budget::$mode = 'scan';
+			Batch::submit();
+			Budget::$mode = 'manual';
+		}
+		if ( 0 === $result['remaining'] && Settings::get( 'auto_scan' ) ) {
+			$done = (int) get_option( 'seo_suite_ai_scan_done', 0 );
+			if ( 0 === $done || time() - $done > WEEK_IN_SECONDS ) {
+				self::scan_chunk();
 			}
-		} finally {
-			delete_transient( self::LOCK );
 		}
 	}
 
 	/**
 	 * Work through up to $limit queued pages.
 	 *
-	 * @return array{done:int,failed:int,remaining:int,limit:bool,paused:bool,error:string}
+	 * @return array{done:int,failed:int,remaining:int,limit:bool,paused:bool,busy:bool,error:string}
 	 */
 	public static function process( $limit ) {
-		$out = array( 'done' => 0, 'failed' => 0, 'remaining' => 0, 'limit' => false, 'paused' => false, 'error' => '' );
+		$out   = array( 'done' => 0, 'failed' => 0, 'remaining' => 0, 'limit' => false, 'paused' => false, 'busy' => false, 'error' => '' );
 		$limit = max( 1, (int) $limit );
-		$stop  = self::paused();
+		Batch::keep();
+		$stop  = self::barred();
 		$rows  = $stop ? array() : Store::next_queued( $limit + 5 );
 		foreach ( $rows as $row ) {
 			if ( $out['done'] + $out['failed'] >= $limit ) {
 				break;
 			}
+			$stop = self::barred(); // Someone may have pressed Pause or Stop since the last page.
+			if ( $stop ) {
+				break;
+			}
+			$got = Gate::acquire( 'page' );
+			if ( is_wp_error( $got ) ) {
+				$out['busy']  = true;
+				$out['error'] = $got->get_error_message();
+				break;
+			}
+			$id           = $row['id'];
+			Gate::$alive  = static function () use ( $id ) {
+				Store::touch( $id );
+			};
 			Budget::$mode = $row['run_mode'];
-			$res          = self::run_row( $row );
-			Budget::$mode = 'manual';
+			Budget::$task = 'row-' . $id;
+			try {
+				$res = self::run_row( $row );
+			} finally {
+				Budget::$mode = 'manual';
+				Budget::$task = '';
+				Gate::$alive  = null;
+				Gate::release();
+			}
 			if ( 'busy' === $res ) {
 				continue; // Another process took it.
 			}
 			if ( 'paused' === $res ) {
-				$stop = self::paused();
+				$stop = self::barred();
 				break;
 			}
 			if ( 'limit' === $res ) {
@@ -314,7 +343,18 @@ final class Queue {
 		}
 		$counts          = Store::counts();
 		$out['remaining'] = ( isset( $counts['queued'] ) ? $counts['queued'] : 0 ) + ( isset( $counts['running'] ) ? $counts['running'] : 0 );
+		$open             = Batch::open();
+		if ( $open || Batch::on() ) { // Those are not waiting for this worker.
+			$out['batch']     = $open ? count( $open['rows'] ) : 0;
+			$out['remaining'] = max( 0, $out['remaining'] - $out['batch'] - ( Batch::on() ? Store::batch_waiting() : 0 ) );
+		}
 		return $out;
+	}
+
+	/** What keeps the queue from running: everything stopped, or a pause. */
+	private static function barred() {
+		$e = Gate::check();
+		return $e ? array( 'message' => $e->get_error_message() ) : self::paused();
 	}
 
 	/** Why the last request was refused. */
@@ -326,6 +366,15 @@ final class Queue {
 
 	/** @return string ok|failed|skipped|limit|paused|busy */
 	private static function run_row( array $row ) {
+		$ctx = self::ready( $row );
+		if ( ! is_array( $ctx ) ) {
+			return $ctx;
+		}
+		return self::finish( $row, $ctx, 'term' === $row['object_type'] ? Term_Agent::generate( $row['object_id'], $ctx['args'] ) : Optimizer::generate( $row['object_id'], $ctx['args'] ) );
+	}
+
+	/** Take a row and see whether it may be handled. @return array|string Context, or what happened instead. */
+	public static function ready( array $row ) {
 		$id      = $row['id'];
 		$post_id = $row['object_id'];
 		$type    = 'term' === $row['object_type'] ? 'term' : 'post';
@@ -333,6 +382,12 @@ final class Queue {
 
 		if ( ! Store::claim( $id ) ) {
 			return 'busy';
+		}
+
+		// The process that had it died while a request was on its way. Sending it again could pay twice.
+		if ( 'running' === $row['status'] && Store::lost( 'row-' . $id ) ) {
+			self::lose( $id );
+			return 'failed';
 		}
 
 		// One job per page, and never pay twice for the same request.
@@ -357,9 +412,6 @@ final class Queue {
 			return 'skipped';
 		}
 
-		$tries = isset( $row['payload']['attempts'] ) ? (int) $row['payload']['attempts'] : 0;
-		unset( $row['payload']['attempts'] );
-
 		// "Only fill empty fields" also holds for pages a person sent.
 		$args = array( 'all' => $manual && 'empty_only' !== Settings::get( 'overwrite' ), 'background' => ! $manual );
 		$fp   = self::fp( $post_id, $type );
@@ -371,14 +423,38 @@ final class Queue {
 		if ( ! empty( $row['payload']['keyword'] ) ) {
 			$args['keyword'] = (string) $row['payload']['keyword'];
 		}
-		$res = 'term' === $type ? Term_Agent::generate( $post_id, $args ) : Optimizer::generate( $post_id, $args );
+		return array( 'args' => $args, 'fp' => $fp, 'job' => $job );
+	}
+
+	/** Store what came back. @return string ok|failed|skipped|limit|paused */
+	public static function finish( array $row, array $ctx, $res ) {
+		$id      = $row['id'];
+		$post_id = $row['object_id'];
+		$type    = 'term' === $row['object_type'] ? 'term' : 'post';
+		$args    = $ctx['args'];
+		$fp      = $ctx['fp'];
+		$job     = $ctx['job'];
+		$tries   = isset( $row['payload']['attempts'] ) ? (int) $row['payload']['attempts'] : 0;
+		unset( $row['payload']['attempts'] );
 		if ( is_wp_error( $res ) ) {
-			if ( 'seo_suite_ai_limit' === $res->get_error_code() ) {
+			if ( Gate::waits( $res ) ) {
 				Store::update( $id, array( 'status' => 'queued' ) );
 				self::$limit_text = $res->get_error_message();
 				return 'limit';
 			}
 			$problem = self::service_problem( $res );
+			if ( Gate::unsure( $res ) ) {
+				self::lose( $id, $res->get_error_message() );
+				if ( $problem ) {
+					self::pause( $problem, $res );
+					return 'paused';
+				}
+				return 'failed';
+			}
+			if ( in_array( $res->get_error_code(), array( 'seo_suite_ai_task', 'seo_suite_ai_toolong' ), true ) ) { // The next try would end the same way.
+				Store::update( $id, array( 'status' => 'failed', 'note' => $res->get_error_message(), 'payload' => $row['payload'], 'next_at' => null ) );
+				return 'failed';
+			}
 			if ( ! $problem ) {
 				if ( 'seo_suite_ai_thin' === $res->get_error_code() ) {
 					Store::update( $id, array( 'status' => 'skipped', 'note' => $res->get_error_message(), 'payload' => array_merge( $row['payload'], array( 'fp' => $fp ) ) ) );
@@ -440,8 +516,8 @@ final class Queue {
 		if ( 'review' !== $mode && 'post' === $type ) { // Categories always wait for a person.
 			$keys = array();
 			foreach ( $res['changes'] as $c ) {
-				// Page text is never published without a person, in any mode.
-				if ( Applier::is_content_key( $c['key'] ) || ( 'empty_only' === Settings::get( 'overwrite' ) && '' !== $c['old'] ) ) {
+				// Page text and social text are never published without a person, in any mode.
+				if ( ! Applier::is_auto_key( $c['key'] ) || ( 'empty_only' === Settings::get( 'overwrite' ) && '' !== $c['old'] ) ) {
 					continue;
 				}
 				if ( in_array( Ownership::state( $c['key'], $post_id, $c['old'] ), array( 'empty', 'ai' ), true ) ) {
@@ -455,8 +531,16 @@ final class Queue {
 		return 'ok';
 	}
 
+	/** A request was sent and its answer is lost. Only a person sends it again. */
+	public static function lose( $id, $why = '' ) {
+		$note = __( 'The answer got lost, but the service may have charged for it. Queue the page again if you want to repeat it.', 'seo-suite' );
+		Store::update( $id, array( 'status' => 'failed', 'note' => trim( $note . ' ' . $why ), 'next_at' => null ) );
+		Store::give_up( 'row-' . $id );
+	}
+
 	/** What the AI saw and how it was set up, so a result can be understood later. */
 	public static function record( array $res, array $args, $mode ) {
+		$cost = Budget::cost( $res['model'], $res['tokens_in'], $res['tokens_out'] );
 		return array_merge(
 			array(
 				'mode'      => $mode,
@@ -465,8 +549,9 @@ final class Queue {
 				'overwrite' => (string) Settings::get( 'overwrite' ),
 				'language'  => (string) Settings::get( 'language' ),
 				'fields'    => isset( $args['fields'] ) ? array_values( (array) $args['fields'] ) : 'default',
-				'cost'      => Budget::cost( $res['model'], $res['tokens_in'], $res['tokens_out'] ),
+				'cost'      => null === $cost || ! isset( $res['factor'] ) ? $cost : $cost * $res['factor'], // Without search fees; the log has those.
 			),
+			! empty( $res['fallback'] ) ? array( 'fallback' => $res['fallback'] ) : array(),
 			isset( $res['evidence'] ) ? array( 'evidence' => $res['evidence'] ) : array()
 		);
 	}

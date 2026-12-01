@@ -119,8 +119,7 @@ final class Sitemaps {
 			array_filter(
 				Options::taxonomies(),
 				static function ( $tax ) {
-					$t = Options::taxonomy( $tax );
-					return $t['include_in_sitemap'] && ! $t['noindex'];
+					return (bool) Options::taxonomy( $tax )['include_in_sitemap'];
 				}
 			)
 		);
@@ -202,14 +201,11 @@ final class Sitemaps {
 		return $wpdb->get_var( "SELECT MAX(COALESCE(lm.meta_value, p.post_modified_gmt)) FROM {$wpdb->posts} p LEFT JOIN {$wpdb->postmeta} lm ON lm.post_id = p.ID AND lm.meta_key = '_seo_lastmod' WHERE {$where}" );
 	}
 
-	private function term_meta_query() {
+	/** A term's own choice wins over the setting of its taxonomy, as in the robots tag. */
+	private function term_meta_query( $taxonomy ) {
 		return array(
 			'relation' => 'AND',
-			array(
-				'relation' => 'OR',
-				array( 'key' => '_seo_noindex', 'compare' => 'NOT EXISTS' ),
-				array( 'key' => '_seo_noindex', 'value' => '1', 'compare' => '!=' ),
-			),
+			self::index_meta_query( Options::taxonomy( $taxonomy )['noindex'] ),
 			array(
 				'relation' => 'OR',
 				array( 'key' => '_seo_sitemap_exclude', 'compare' => 'NOT EXISTS' ),
@@ -227,7 +223,7 @@ final class Sitemaps {
 				'offset'     => $offset,
 				'orderby'    => 'term_id',
 				'exclude'    => array_merge( $this->excluded_ids( 'exclude_term_ids' ), $this->off_canonical_terms( $taxonomy ) ),
-				'meta_query' => $this->term_meta_query(), // phpcs:ignore WordPress.DB.SlowDBQuery
+				'meta_query' => $this->term_meta_query( $taxonomy ), // phpcs:ignore WordPress.DB.SlowDBQuery
 			)
 		);
 	}
@@ -239,7 +235,7 @@ final class Sitemaps {
 				'hide_empty' => true,
 				'fields'     => 'count',
 				'exclude'    => array_merge( $this->excluded_ids( 'exclude_term_ids' ), $this->off_canonical_terms( $taxonomy ) ),
-				'meta_query' => $this->term_meta_query(), // phpcs:ignore WordPress.DB.SlowDBQuery
+				'meta_query' => $this->term_meta_query( $taxonomy ), // phpcs:ignore WordPress.DB.SlowDBQuery
 			)
 		);
 		return is_wp_error( $terms ) ? 0 : (int) $terms;
@@ -285,6 +281,22 @@ final class Sitemaps {
 		return $wpdb->get_var( $wpdb->prepare( "SELECT MAX(post_modified_gmt) FROM {$wpdb->posts} WHERE post_author = %d AND post_status = 'publish' AND post_type = 'post'", $user_id ) );
 	}
 
+	private static function index_meta_query( $setting_noindex ) {
+		if ( $setting_noindex ) {
+			return array( 'key' => '_seo_noindex', 'value' => '2' );
+		}
+		return array(
+			'relation' => 'OR',
+			array( 'key' => '_seo_noindex', 'compare' => 'NOT EXISTS' ),
+			array( 'key' => '_seo_noindex', 'value' => '1', 'compare' => '!=' ),
+		);
+	}
+
+	private function author_count() {
+		$q = new \WP_User_Query( $this->author_query_args( array( 'number' => 1, 'count_total' => true ) ) );
+		return (int) $q->get_total();
+	}
+
 	/** Authors allowed in the sitemap (excludes users who opted out of search results). */
 	private function author_query_args( array $extra = array() ) {
 		return array_merge(
@@ -292,18 +304,14 @@ final class Sitemaps {
 				'has_published_posts' => true,
 				'orderby'             => 'ID',
 				'fields'              => array( 'ID' ),
-				'meta_query'          => array( // phpcs:ignore WordPress.DB.SlowDBQuery
-					'relation' => 'OR',
-					array( 'key' => '_seo_noindex', 'compare' => 'NOT EXISTS' ),
-					array( 'key' => '_seo_noindex', 'value' => '1', 'compare' => '!=' ),
-				),
+				'meta_query'          => array( self::index_meta_query( Options::get( 'author_archives', 'noindex_author' ) ) ), // phpcs:ignore WordPress.DB.SlowDBQuery
 			),
 			$extra
 		);
 	}
 
 	private function authors_enabled() {
-		return Options::get( 'sitemaps', 'include_authors' ) && ! Options::get( 'author_archives', 'disable_author' ) && ! Options::get( 'author_archives', 'noindex_author' );
+		return Options::get( 'sitemaps', 'include_authors' ) && ! Options::get( 'author_archives', 'disable_author' );
 	}
 
 	/* Builders ------------------------------------------------------------- */
@@ -338,8 +346,9 @@ final class Sitemaps {
 		}
 
 		if ( $this->authors_enabled() ) {
-			if ( get_users( $this->author_query_args( array( 'number' => 1 ) ) ) ) {
-				$entries[] = array( home_url( '/author-sitemap.xml' ), null );
+			$pages = (int) ceil( $this->author_count() / $per );
+			for ( $i = 1; $i <= $pages; $i++ ) {
+				$entries[] = array( home_url( '/author-sitemap' . ( $i > 1 ? $i : '' ) . '.xml' ), null );
 			}
 		}
 
@@ -367,7 +376,8 @@ final class Sitemaps {
 					$urls[] = array( 'loc' => home_url( '/' ), 'lastmod' => $this->post_lastmod( 'post' ), 'images' => array() );
 				}
 				$obj = get_post_type_object( $type );
-				if ( $obj && $obj->has_archive ) {
+				$set = Options::post_type( $type );
+				if ( $obj && $obj->has_archive && ! $set['noindex'] && ! $set['archive_noindex'] ) {
 					$link = get_post_type_archive_link( $type );
 					if ( $link ) {
 						$urls[] = array( 'loc' => $link, 'lastmod' => $this->post_lastmod( $type ), 'images' => array() );
@@ -405,7 +415,8 @@ final class Sitemaps {
 			return null;
 		}
 
-		if ( ! $urls && $page > 1 ) {
+		$hidden = 'author' === $type ? Options::get( 'author_archives', 'noindex_author' ) : ( taxonomy_exists( $type ) && Options::taxonomy( $type )['noindex'] );
+		if ( ! $urls && ( $page > 1 || $hidden ) ) {
 			return null;
 		}
 

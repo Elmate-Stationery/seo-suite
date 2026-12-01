@@ -78,7 +78,7 @@ final class Validator {
 		return $out;
 	}
 
-	private static function duplicates( $col, $value, $type, $id ) {
+	public static function duplicates( $col, $value, $type, $id ) {
 		global $wpdb;
 		if ( '' === trim( $value ) ) {
 			return 0;

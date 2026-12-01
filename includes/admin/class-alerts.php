@@ -37,8 +37,27 @@ final class Alerts {
 			);
 		}
 
+		$stop = \SEO_Suite\AI\Gate::stopped();
+		if ( $stop ) {
+			$alerts[] = array(
+				'level'        => 'error',
+				'title'        => __( 'All AI requests are stopped', 'seo-suite' ),
+				'message'      => '' !== $stop['why'] ? $stop['why'] : __( 'An administrator pressed Stop. Nothing is sent to the AI until it is started again.', 'seo-suite' ),
+				'action_label' => __( 'Open AI Agent', 'seo-suite' ),
+				'action_url'   => Menu::url( 'ai-agent' ),
+			);
+		}
+
 		$pause = \SEO_Suite\AI\Queue::paused();
-		if ( $pause ) {
+		if ( $pause && 'held' === $pause['reason'] ) {
+			$alerts[] = array(
+				'level'        => 'warning',
+				'title'        => __( 'Background AI work is paused', 'seo-suite' ),
+				'message'      => $pause['message'] . ' ' . __( 'It stays paused until someone resumes it.', 'seo-suite' ),
+				'action_label' => __( 'Open AI Agent', 'seo-suite' ),
+				'action_url'   => Menu::url( 'ai-agent' ),
+			);
+		} elseif ( $pause ) {
 			$alerts[] = array(
 				'level'        => $pause['manual'] ? 'error' : 'warning',
 				'title'        => __( 'The AI Agent queue is paused', 'seo-suite' ),

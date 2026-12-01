@@ -844,3 +844,241 @@ textarea.seo-input {
 .seo-wizard__step[hidden] {
 	display: none;
 }
+
+/* Help --------------------------------------------------------------- */
+
+.seo-header__help {
+	font-weight: 600;
+	color: var(--seo-primary);
+}
+
+.seo-help__side {
+	display: grid;
+	gap: 16px;
+	min-width: 0;
+}
+
+.seo-help > * {
+	min-width: 0;
+}
+
+.seo-help__search label {
+	display: block;
+	margin-bottom: 6px;
+	font-weight: 600;
+}
+
+.seo-help__searchrow {
+	display: flex;
+	gap: 6px;
+}
+
+.seo-help__searchrow .seo-input {
+	min-width: 0;
+}
+
+.seo-help__nav {
+	padding: 8px;
+	background: var(--seo-surface);
+	border: 1px solid var(--seo-border);
+	border-radius: var(--seo-radius);
+}
+
+.seo-wrap .seo-help__group {
+	margin: 12px 12px 4px;
+	font-size: 12px;
+	color: var(--seo-muted);
+}
+
+.seo-help__nav .seo-help__group:first-child {
+	margin-top: 4px;
+}
+
+.seo-help__nav .seo-nav__list {
+	display: block;
+}
+
+.seo-help__contents {
+	padding: 14px 24px;
+}
+
+.seo-help__contents summary {
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.seo-help__contents ul {
+	margin: 10px 0 0;
+	columns: 2 260px;
+	column-gap: 32px;
+}
+
+.seo-help__contents li {
+	margin: 0 0 6px;
+	break-inside: avoid;
+}
+
+.seo-help__text {
+	padding: 28px 32px;
+	overflow-wrap: anywhere;
+}
+
+.seo-help__text > p,
+.seo-help__text > ul,
+.seo-help__text > ol {
+	max-width: 74ch;
+	font-size: 15px;
+	line-height: 1.6;
+}
+
+.seo-help__text > ul,
+.seo-help__text > ol {
+	margin: 0 0 16px;
+	padding-left: 22px;
+}
+
+.seo-help__text > ul {
+	list-style: disc;
+}
+
+.seo-help__text li {
+	margin: 0 0 5px;
+}
+
+.seo-help__text h2,
+.seo-help__text h3,
+.seo-help__text h4 {
+	margin: 0 0 10px;
+	padding: 0;
+	line-height: 1.3;
+	color: var(--seo-text);
+	scroll-margin-top: 56px;
+}
+
+.seo-help__text h2 {
+	font-size: 24px;
+}
+
+.seo-help__text h3 {
+	margin-top: 34px;
+	font-size: 18px;
+}
+
+.seo-help__text h4 {
+	margin-top: 24px;
+	font-size: 15px;
+}
+
+.seo-help__text :target {
+	background: var(--seo-primary-soft);
+	box-shadow: 0 0 0 6px var(--seo-primary-soft);
+	border-radius: 2px;
+}
+
+.seo-help__text code {
+	padding: 1px 4px;
+	border-radius: 3px;
+	font-size: 0.92em;
+}
+
+.seo-help__text pre {
+	margin: 0 0 16px;
+	padding: 14px 16px;
+	overflow-x: auto;
+	background: var(--seo-bg);
+	border: 1px solid var(--seo-border);
+	border-radius: 6px;
+}
+
+.seo-help__text pre code {
+	padding: 0;
+	background: none;
+}
+
+.seo-help__text .seo-table {
+	overflow-wrap: break-word;
+}
+
+.seo-help__text .seo-table code {
+	word-break: normal;
+	overflow-wrap: anywhere;
+}
+
+.seo-help__text .seo-table td:first-child {
+	min-width: 110px;
+}
+
+.seo-help__text .seo-table-wrap:focus-visible,
+.seo-help__text pre:focus-visible,
+.seo-help__contents summary:focus-visible {
+	outline: 0;
+	box-shadow: var(--seo-focus);
+}
+
+.seo-help__results {
+	margin: 0;
+	list-style: none;
+}
+
+.seo-help__results li {
+	margin: 0;
+	padding: 14px 0;
+	border-top: 1px solid var(--seo-border);
+}
+
+.seo-help__results a {
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.seo-help__from {
+	margin-left: 8px;
+	color: var(--seo-muted);
+}
+
+.seo-wrap .seo-help__results p {
+	margin: 4px 0 0;
+	max-width: 74ch;
+}
+
+.seo-help__results mark {
+	padding: 0 1px;
+	background: #fdf0b3;
+	color: inherit;
+}
+
+.seo-help__next {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px 24px;
+}
+
+.seo-help__after {
+	margin-left: auto;
+}
+
+@media (max-width: 960px) {
+	/* Search, then the text, then the list of pages. */
+	.seo-help__side {
+		display: contents;
+	}
+
+	.seo-help__nav {
+		order: 2;
+	}
+}
+
+@media (max-width: 600px) {
+	.seo-header {
+		flex-wrap: wrap;
+	}
+
+	.seo-header__help {
+		order: 1;
+		flex-basis: 100%;
+	}
+
+	.seo-help__text {
+		padding: 20px 16px;
+	}
+}

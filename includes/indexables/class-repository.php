@@ -13,6 +13,19 @@ defined( 'ABSPATH' ) || exit;
 
 final class Repository {
 
+	/** Longest text of the short columns. */
+	const LENGTHS = array(
+		'title'                 => 400,
+		'breadcrumb_title'      => 400,
+		'twitter_title'         => 400,
+		'open_graph_title'      => 400,
+		'primary_focus_keyword' => 191,
+		'twitter_image_id'      => 191,
+		'open_graph_image_id'   => 191,
+		'schema_page_type'      => 64,
+		'schema_article_type'   => 64,
+	);
+
 	public static function find( $object_type, $object_id ) {
 		global $wpdb;
 		$table = Database::table( 'indexables' );
@@ -25,6 +38,12 @@ final class Repository {
 		global $wpdb;
 		$table = Database::table( 'indexables' );
 		$now   = current_time( 'mysql', true );
+		// The database refuses the whole row when one value is too long for its column.
+		foreach ( self::LENGTHS as $column => $max ) {
+			if ( isset( $data[ $column ] ) && mb_strlen( (string) $data[ $column ] ) > $max ) {
+				$data[ $column ] = mb_substr( (string) $data[ $column ], 0, $max );
+			}
+		}
 		$data['object_type'] = $object_type;
 		$data['object_id']   = (int) $object_id;
 		$data['updated_at']  = $now;

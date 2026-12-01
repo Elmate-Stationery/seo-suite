@@ -430,6 +430,7 @@ final class Inventory {
 			'excluded' => (int) $r['excluded'],
 			'can'      => Urls::can_edit( $type, $id ),
 			'protect'  => (int) $r['protection'],
+			'guard'    => isset( $r['protect_why'] ) ? (string) $r['protect_why'] : '',
 			'job'      => Jobs::open_id( $type, $id ),
 			'review'   => Store::open_id( $id, $type ),
 			'claims'   => 'term' === $type ? Term_Watch::claims( $id ) : array(),
@@ -455,6 +456,18 @@ final class Inventory {
 			Stability::save( $type, $id, array( 'excluded' => 'exclude' === $action ? 1 : 0 ) );
 			self::update( $type, $id );
 			Audit::log( 'content_' . $action, '', $type, $id );
+			return true;
+		}
+		if ( 'protect' === $action || 'unprotect' === $action ) {
+			if ( ! current_user_can( Capabilities::MANAGE ) ) {
+				return $no( __( 'You may not change the protection of pages.', 'seo-suite' ) );
+			}
+			$p = Stability::protection( $type, $id );
+			if ( 'unprotect' === $action && 3 !== $p['level'] ) {
+				/* translators: %s: reason */
+				return $no( 2 === $p['level'] ? sprintf( __( 'This page is protected because of its results: %s. This ends by itself when the results change.', 'seo-suite' ), $p['why'] ) : __( 'This page was not protected by a person.', 'seo-suite' ), 400 );
+			}
+			Stability::set_by_hand( $type, $id, 'protect' === $action, isset( $a['reason'] ) ? $a['reason'] : '' );
 			return true;
 		}
 		if ( 'seo' === $action ) {

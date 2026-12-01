@@ -5,7 +5,11 @@
  * @var string $page_title
  */
 
+use SEO_Suite\Admin\Help;
+
 defined( 'ABSPATH' ) || exit;
+
+$seo_help = Help::current_url();
 ?>
 <div class="wrap seo-wrap">
 	<h1 class="screen-reader-text"><?php echo esc_html( $page_title ); ?></h1>
@@ -18,6 +22,9 @@ defined( 'ABSPATH' ) || exit;
 				<p class="seo-header__brand"><?php esc_html_e( 'SEO Suite', 'seo-suite' ); ?></p>
 				<p class="seo-header__page"><?php echo esc_html( $page_title ); ?></p>
 			</div>
+			<?php if ( '' !== $seo_help ) : ?>
+				<a class="seo-header__help" href="<?php echo esc_url( $seo_help ); ?>"><?php esc_html_e( 'Help for this screen', 'seo-suite' ); ?></a>
+			<?php endif; ?>
 			<span class="seo-pill"><?php echo esc_html( 'v' . SEO_SUITE_VERSION ); ?></span>
 		</header>
 		<div class="seo-layout">

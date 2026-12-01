@@ -89,6 +89,11 @@ final class Context {
 		return $c;
 	}
 
+	/** The text of a page with a password must not be shown anywhere else. */
+	public static function has_password( $post ) {
+		return $post && '' !== (string) $post->post_password;
+	}
+
 	public static function for_post( $post ) {
 		$post = get_post( $post );
 		$c    = self::blank();

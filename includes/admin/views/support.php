@@ -5,6 +5,7 @@
  * @var array $tables
  */
 
+use SEO_Suite\Admin\Help;
 use SEO_Suite\Admin\View;
 
 defined( 'ABSPATH' ) || exit;
@@ -42,6 +43,14 @@ foreach ( $info as $label => $value ) {
 View::render( 'partials/header', array( 'page_title' => __( 'Support', 'seo-suite' ) ) );
 ?>
 <main class="seo-main seo-main--full">
+	<section class="seo-card">
+		<h2 class="seo-card__title"><?php esc_html_e( 'Help', 'seo-suite' ); ?></h2>
+		<p class="seo-card__desc"><?php esc_html_e( 'Guides, every setting, and answers to common problems. Works without internet.', 'seo-suite' ); ?></p>
+		<p>
+			<a class="seo-button seo-button--primary" href="<?php echo esc_url( Help::url() ); ?>"><?php esc_html_e( 'Open the help', 'seo-suite' ); ?></a>
+			<a class="seo-button seo-button--secondary" href="<?php echo esc_url( Help::url( 'troubleshooting' ) ); ?>"><?php esc_html_e( 'Troubleshooting', 'seo-suite' ); ?></a>
+		</p>
+	</section>
 	<section class="seo-card">
 		<h2 class="seo-card__title"><?php esc_html_e( 'System information', 'seo-suite' ); ?></h2>
 		<p class="seo-card__desc"><?php esc_html_e( 'Copy this and include it when you report a problem.', 'seo-suite' ); ?></p>

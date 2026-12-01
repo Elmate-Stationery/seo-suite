@@ -12,7 +12,7 @@ defined( 'ABSPATH' ) || exit;
 final class Database {
 
 	/** Bump when the schema changes. */
-	const VERSION = '8';
+	const VERSION = '10';
 
 	/** Base tables; the rest come from Database_Tables. Final name is {$wpdb->prefix}seo_{slug}. */
 	const TABLES = array(
@@ -247,10 +247,15 @@ final class Database {
   error text,
   cost double DEFAULT NULL,
   mode varchar(16) NOT NULL DEFAULT '',
+  task varchar(40) NOT NULL DEFAULT '',
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  searches smallint(5) unsigned NOT NULL DEFAULT 0,
+  state varchar(10) NOT NULL DEFAULT 'done',
   created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY  (id),
   KEY created_at (created_at),
-  KEY kind_created (kind,created_at)
+  KEY kind_created (kind,created_at),
+  KEY task (task)
 ) $c;";
 
 		$sql[] = "CREATE TABLE {$t['indexnow']} (

@@ -142,7 +142,7 @@ final class Llms_Txt {
 
 	private function line( $post ) {
 		$post = get_post( $post );
-		if ( ! $post || 'publish' !== $post->post_status || '1' === Meta::post( $post->ID, 'noindex' ) ) {
+		if ( ! $post || 'publish' !== $post->post_status || '' !== (string) $post->post_password || '1' === Meta::post( $post->ID, 'noindex' ) ) {
 			return '';
 		}
 		$desc = Meta::post( $post->ID, 'metadesc' );
@@ -184,6 +184,7 @@ final class Llms_Txt {
 					'post_type'      => 'page',
 					'post_status'    => 'publish',
 					'post_parent'    => 0,
+					'has_password'   => false,
 					'posts_per_page' => 12,
 					'orderby'        => 'menu_order title',
 					'order'          => 'ASC',

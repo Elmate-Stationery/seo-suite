@@ -15,6 +15,8 @@ final class Gsc {
 
 	const TOKEN = 'seo_suite_gsc_token';
 
+	const SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
+
 	public static function configured() {
 		return Secrets::has( 'gsc' ) && '' !== trim( (string) Settings::get( 'gsc_site' ) );
 	}
@@ -29,8 +31,9 @@ final class Gsc {
 	}
 
 	/** @return string|\WP_Error */
-	private static function token() {
-		$cached = get_transient( self::TOKEN );
+	private static function token( $scope = self::SCOPE ) {
+		$key    = self::SCOPE === $scope ? self::TOKEN : self::TOKEN . '_' . substr( md5( $scope ), 0, 8 );
+		$cached = get_transient( $key );
 		if ( is_string( $cached ) && '' !== $cached ) {
 			return $cached;
 		}
@@ -44,7 +47,7 @@ final class Gsc {
 			wp_json_encode(
 				array(
 					'iss'   => $c['client_email'],
-					'scope' => 'https://www.googleapis.com/auth/webmasters.readonly',
+					'scope' => $scope,
 					'aud'   => 'https://oauth2.googleapis.com/token',
 					'iat'   => $now,
 					'exp'   => $now + 3600,
@@ -73,7 +76,7 @@ final class Gsc {
 			$msg = is_array( $body ) && isset( $body['error_description'] ) ? (string) $body['error_description'] : __( 'Google refused the service account.', 'seo-suite' );
 			return new \WP_Error( 'seo_suite_gsc_auth', substr( wp_strip_all_tags( $msg ), 0, 200 ), array( 'status' => 400 ) );
 		}
-		set_transient( self::TOKEN, $body['access_token'], max( 60, min( 3300, (int) ( isset( $body['expires_in'] ) ? $body['expires_in'] : 3600 ) - 120 ) ) );
+		set_transient( $key, $body['access_token'], max( 60, min( 3300, (int) ( isset( $body['expires_in'] ) ? $body['expires_in'] : 3600 ) - 120 ) ) );
 		return $body['access_token'];
 	}
 
@@ -129,7 +132,12 @@ final class Gsc {
 		if ( ! self::configured() ) {
 			return new \WP_Error( 'seo_suite_gsc_off', __( 'Connect Search Console in the AI Agent settings first.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
-		$token = self::token();
+		return self::call( $url, $body );
+	}
+
+	/** Request to a Google API with the service account. @return array|\WP_Error */
+	public static function call( $url, array $body, $scope = self::SCOPE ) {
+		$token = self::token( $scope );
 		if ( is_wp_error( $token ) ) {
 			return $token;
 		}

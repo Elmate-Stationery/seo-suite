@@ -117,6 +117,9 @@ final class Meta_Resolver {
 		switch ( $ctx['type'] ) {
 			case 'post':
 				$post = $ctx['post'];
+				if ( Context::has_password( $post ) ) {
+					break;
+				}
 				$text = '' !== trim( $post->post_excerpt ) ? $post->post_excerpt : $post->post_content;
 				if ( Text::word_count( $text ) < 5 ) {
 					$extra = (string) apply_filters( 'seo_suite_extra_content', '', $post );
@@ -164,6 +167,9 @@ final class Meta_Resolver {
 					return $custom;
 				}
 				$url = ! empty( $ctx['is_front'] ) ? home_url( '/' ) : (string) get_permalink( $ctx['post'] );
+				if ( $url && $ctx['paged'] > 1 ) {
+					$url = self::paged_post( $url, $ctx );
+				}
 				break;
 			case 'term':
 				$custom = Meta::term( $ctx['term']->term_id, 'canonical' );
@@ -197,6 +203,24 @@ final class Meta_Resolver {
 			$url = strtok( $url, '?' );
 		}
 		return apply_filters( 'seo_suite_canonical', $url, $ctx );
+	}
+
+	/** Later pages of the posts page or of a split text are pages of their own. */
+	private static function paged_post( $url, array $ctx ) {
+		$n     = (int) $ctx['paged'];
+		$front = ! empty( $ctx['is_front'] );
+		if ( ! $front && (int) get_option( 'page_for_posts' ) === (int) $ctx['post']->ID ) {
+			return get_pagenum_link( $n );
+		}
+		if ( $n > 1 + substr_count( $ctx['post']->post_content, '<!--nextpage-->' ) ) {
+			// Not a split text: a list on the front page has pages of its own, anything else has no such page.
+			return $front ? get_pagenum_link( $n ) : $url;
+		}
+		if ( ! get_option( 'permalink_structure' ) ) {
+			return add_query_arg( 'page', $n, $url );
+		}
+		global $wp_rewrite;
+		return trailingslashit( $url ) . user_trailingslashit( $front ? $wp_rewrite->pagination_base . '/' . $n : $n, 'single_paged' );
 	}
 
 	/* Robots --------------------------------------------------------------- */

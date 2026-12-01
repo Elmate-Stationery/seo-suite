@@ -103,7 +103,8 @@ final class Meta {
 		if ( '' === $value ) {
 			delete_post_meta( $post_id, self::PREFIX . $key );
 		} else {
-			update_post_meta( $post_id, self::PREFIX . $key, $value );
+			// WordPress removes one level of slashes, also those inside JSON.
+			update_post_meta( $post_id, self::PREFIX . $key, is_string( $value ) ? wp_slash( $value ) : $value );
 		}
 	}
 
@@ -119,7 +120,8 @@ final class Meta {
 		if ( '' === $value ) {
 			delete_term_meta( $term_id, self::PREFIX . $key );
 		} else {
-			update_term_meta( $term_id, self::PREFIX . $key, $value );
+			// WordPress removes one level of slashes, also those inside JSON.
+			update_term_meta( $term_id, self::PREFIX . $key, is_string( $value ) ? wp_slash( $value ) : $value );
 		}
 	}
 
@@ -135,7 +137,8 @@ final class Meta {
 		if ( '' === $value ) {
 			delete_user_meta( $user_id, self::PREFIX . $key );
 		} else {
-			update_user_meta( $user_id, self::PREFIX . $key, $value );
+			// WordPress removes one level of slashes, also those inside JSON.
+			update_user_meta( $user_id, self::PREFIX . $key, is_string( $value ) ? wp_slash( $value ) : $value );
 		}
 	}
 

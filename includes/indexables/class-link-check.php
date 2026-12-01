@@ -244,11 +244,10 @@ final class Link_Check {
 		$row   = Store::find_plain( array( $base . ( isset( $parts[1] ) ? '?' . $parts[1] : '' ), $base ) );
 		if ( ! $row ) {
 			foreach ( (array) Store::active_regex() as $x ) {
-				if ( @preg_match( '@' . str_replace( '@', '\@', $x['origin'] ) . '@i', $parts[0], $m ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+				$to = Store::match_regex( $x, $path );
+				if ( null !== $to ) {
 					$row           = $x;
-					$row['target'] = preg_replace_callback( '/\$(\d)/', static function ( $g ) use ( $m ) {
-						return isset( $m[ (int) $g[1] ] ) ? $m[ (int) $g[1] ] : '';
-					}, (string) $x['target'] );
+					$row['target'] = $to;
 					break;
 				}
 			}
@@ -257,7 +256,7 @@ final class Link_Check {
 			if ( in_array( (int) $row['type'], array( 410, 451 ), true ) ) {
 				return 'gone';
 			}
-			$to = preg_match( '#^https?://#i', $row['target'] ) ? $row['target'] : home_url( $row['target'] );
+			$to = preg_match( '#^(?:https?:)?//#i', $row['target'] ) ? $row['target'] : home_url( $row['target'] );
 			if ( Urls::same( $to, $url ) ) {
 				return '';
 			}

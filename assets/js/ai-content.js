@@ -23,10 +23,9 @@
 	var pstate = { 'class': '', kind: '', missing: '', s: '', sort: '', page: 1 }, chosen = {};
 	function pages( body ) {
 		chosen = {};
-		var bar = h( 'div', { 'class': 'seo-ai-row' } );
-		body.appendChild( bar );
 		var p = kit.panel( body, __( 'Pages with little or no text' ), __( 'Pages built with page builders or shortcodes are counted from what visitors see. A page that cannot be judged is never called empty.' ), 'content/pages', pstate, function ( out, d, load, msg ) {
-			bar.textContent = '';
+			var bar = h( 'div', { 'class': 'seo-ai-row' } );
+			out.appendChild( bar );
 			bar.appendChild( kit.select( [ [ '', __( 'All kinds of problems' ) ] ].concat( Object.keys( CLASS ).map( function ( k ) { return [ k, CLASS[ k ] + ' (' + ( d.counts[ k ] || 0 ) + ')' ]; } ) ), pstate[ 'class' ], function ( v ) { pstate[ 'class' ] = v; pstate.page = 1; load(); } ) );
 			bar.appendChild( kit.select( [ [ '', __( 'All content types' ) ] ].concat( ( d.kinds || [] ).map( function ( k ) { return Array.isArray( k ) ? k : [ k, k ]; } ) ), pstate.kind, function ( v ) { pstate.kind = v; pstate.page = 1; load(); } ) );
 			bar.appendChild( kit.select( [ [ '', __( 'SEO fields: any' ) ], [ 'any', __( 'Missing SEO' ) + ' (' + ( d.missing || 0 ) + ')' ], [ 't', __( 'No SEO title' ) ], [ 'd', __( 'No meta description' ) ], [ 'k', __( 'No keyphrase' ) ] ], pstate.missing, function ( v ) { pstate.missing = v; pstate.page = 1; load(); } ) );
@@ -34,15 +33,15 @@
 			s.addEventListener( 'change', function () { pstate.s = s.value; pstate.page = 1; load(); } );
 			bar.appendChild( s );
 			if ( ! d.done ) { out.appendChild( note( __( 'The list is not complete yet. Reading continues in the background.' ) ) ); }
-			out.appendChild( h( 'div', { 'class': 'seo-ai-row' },
+			var foot = h( 'div', { 'class': 'seo-ai-row' },
 				kit.action( __( 'Read more pages now' ), 'content/pages/scan', {}, load, msg ),
-				kit.action( __( 'Read everything again' ), 'content/pages/scan', { restart: true }, load, msg ) ) );
-			if ( ! d.items.length ) { out.appendChild( note( __( 'Nothing found.' ) ) ); return; }
-			out.appendChild( bulk( load, msg, d ) );
-			out.appendChild( grid( [ '', __( 'Page' ), __( 'Type' ), __( 'Words' ), __( 'State' ), __( 'Next step' ), __( 'Why' ), '' ], d.items.map( function ( i ) {
+				kit.action( __( 'Read everything again' ), 'content/pages/scan', { restart: true }, load, msg ) );
+			if ( ! d.items.length ) { out.appendChild( note( __( 'No pages match these filters. Change a filter above, or read the pages again.' ), 'empty' ) ); out.appendChild( foot ); return; }
+			var tools = bulk( load, msg );
+			out.appendChild( grid( [ '', __( 'Page' ), __( 'State' ), __( 'Next step' ), __( 'Why' ), '' ], d.items.map( function ( i ) {
 				var key = i.type + ':' + i.id, cb = h( 'input', { type: 'checkbox', 'aria-label': i.title, disabled: ! i.can || null } );
 				cb.checked = !! chosen[ key ];
-				cb.addEventListener( 'change', function () { if ( cb.checked ) { chosen[ key ] = { type: i.type, id: i.id }; } else { delete chosen[ key ]; } } );
+				cb.addEventListener( 'change', function () { if ( cb.checked ) { chosen[ key ] = { type: i.type, id: i.id }; } else { delete chosen[ key ]; } tools.count(); } );
 				var acts = h( 'div', { 'class': 'seo-ai-row' } );
 				if ( i.job ) { acts.appendChild( btn( __( 'Open draft' ), 'seo-button--secondary', function () { openJob = i.job; nav.open( 1 ); } ) ); }
 				else if ( i.can && i.modes && i.modes.mode && ! i.excluded ) { acts.appendChild( btn( i.modes.mode === 'new' ? __( 'Write a text' ) : __( 'Add sections' ), 'seo-button--primary', function () { newBrief = { type: i.type, obj: i.id }; nav.open( 1 ); } ) ); }
@@ -52,21 +51,26 @@
 				if ( info.evidence ) { why.push( fmt( __( '%d impressions, position %s' ), info.evidence.impressions, info.evidence.position ) + ( info.evidence.why === 'ctr' ? ' ' + __( '(few clicks for this position)' ) : '' ) + '.' ); }
 				if ( info.missing ) { why.push( __( 'Missing:' ) + ' ' + info.missing.split( '' ).map( function ( l ) { return { t: __( 'SEO title' ), d: __( 'meta description' ), k: __( 'keyphrase' ) }[ l ] || l; } ).join( ', ' ) + '.' ); }
 				( i.claims || [] ).forEach( function ( c ) { why.push( c.where + ': ' + c.text + ' (“' + c.detail + '”).' ); } );
+				if ( i.protect >= 2 ) { why.push( ( i.protect === 3 ? __( 'Protected by a person:' ) : __( 'Protected because of its results:' ) ) + ' ' + i.guard + '.' ); }
 				if ( i.review ) { why.push( __( 'SEO suggestion in the queue.' ) ); }
-				if ( i.modes && i.modes.why ) { why.push( i.modes.why ); }
-				return [ cb, kit.link( i ), i.kind, i['class'] === 'unknown' ? __( 'No data' ) : String( i.words ), kit.pill( CLASS[ i[ 'class' ] ] || i[ 'class' ], i[ 'class' ] === 'ok' ), i.next ? h( 'span', { title: i.next.why }, h( 'strong', { text: i.next.label } ), i.next.why ? h( 'div', { 'class': 'seo-ai-old', text: i.next.why } ) : null ) : '', why.join( ' ' ), acts ];
+				if ( i.modes && i.modes.why && why.indexOf( i.modes.why ) === -1 ) { why.push( i.modes.why ); }
+				return [ cb, h( 'div', null, kit.link( i ), h( 'div', { 'class': 'seo-ai-old', text: i.kind } ) ), h( 'div', null, kit.pill( CLASS[ i[ 'class' ] ] || i[ 'class' ], i[ 'class' ] === 'ok' ), h( 'div', { 'class': 'seo-ai-old', text: i['class'] === 'unknown' ? __( 'Words: No data' ) : fmt( '%d words', i.words ) } ) ), i.next ? h( 'span', { title: i.next.why }, h( 'strong', { text: i.next.label } ), i.next.why ? h( 'div', { 'class': 'seo-ai-old', text: i.next.why } ) : null ) : '', why.join( ' ' ), acts ];
 			} ) ) );
+			out.appendChild( tools.el );
+			tools.count();
+			out.appendChild( foot );
 		} );
 		return p;
 	}
 	function bulk( load, msg ) {
-		var act = kit.select( [ [ '', __( 'Choose an action' ) ], [ 'seo', __( 'Suggest SEO title, description and keyphrase (goes to review)' ) ], [ 'exclude', __( 'Leave out of this list' ) ], [ 'include', __( 'Put back into this list' ) ], [ 'noindex', __( 'Hide from search engines (noindex)' ) ], [ 'merge', __( 'Merge: redirect to another page' ) ], [ 'trash', __( 'Move to trash' ) ] ], '' );
-		var reason = input( '', { placeholder: __( 'Reason (for protected pages)' ) } ), target = h( 'span' ), tid = 0;
+		var said = h( 'strong', { role: 'status' } );
+		var act = kit.select( [ [ '', __( 'Choose an action' ) ], [ 'seo', __( 'Suggest SEO title, description and keyphrase (goes to review)' ) ], [ 'exclude', __( 'Leave out of this list' ) ], [ 'include', __( 'Put back into this list' ) ] ].concat( ui.cfg.manage ? [ [ 'protect', __( 'Protect: changes need a reason' ) ], [ 'unprotect', __( 'Remove the protection set by a person' ) ] ] : [], [ [ 'noindex', __( 'Hide from search engines (noindex)' ) ], [ 'merge', __( 'Merge: redirect to another page' ) ], [ 'trash', __( 'Move to trash' ) ] ] ), '' );
+		var reason = input( '', { placeholder: __( 'Reason (why protected, or why change it anyway)' ), 'aria-label': __( 'Reason (why protected, or why change it anyway)' ) } ), target = h( 'span' ), tid = 0;
 		act.addEventListener( 'change', function () {
 			target.textContent = '';
 			tid = 0;
 			if ( act.value === 'merge' ) {
-				var q = input( '', { type: 'search', placeholder: __( 'Search the target page' ) } ), sel = h( 'span' );
+				var q = input( '', { type: 'search', placeholder: __( 'Search the target page' ), 'aria-label': __( 'Search the target page' ) } ), sel = h( 'span' );
 				q.addEventListener( 'change', function () {
 					api( kit.query( 'content/find', { s: q.value } ) ).then( function ( d ) {
 						sel.textContent = '';
@@ -89,7 +93,13 @@
 				return load().then( function () { setStatus( msg, fmt( __( '%d done.' ), r.done ) + ' ' + r.errors.join( ' ' ), r.errors.length ? 'error' : 'ok' ); } );
 			} ).catch( fail( msg ) ).then( function () { busy( go, false ); } );
 		} );
-		return h( 'div', { 'class': 'seo-ai-row' }, act, target, reason, go );
+		act.setAttribute( 'aria-label', __( 'Choose an action' ) );
+		var el = h( 'div', { 'class': 'seo-ai-bulk', hidden: true }, said, act, target, reason, go );
+		return { el: el, count: function () {
+			var n = Object.keys( chosen ).length;
+			el.hidden = ! n;
+			said.textContent = n === 1 ? __( '1 page chosen' ) : fmt( '%d pages chosen', n );
+		} };
 	}
 
 	/* Briefs & drafts ------------------------------------------------------------ */
@@ -107,14 +117,14 @@
 			out.appendChild( h( 'div', { 'class': 'seo-ai-row' },
 				kit.select( [ [ '', __( 'Open' ) ], [ 'applied', __( 'Approved' ) ], [ 'rejected', __( 'Rejected' ) ], [ 'reverted', __( 'Taken back' ) ], [ 'copied', __( 'Prepared for copying' ) ], [ 'all', __( 'All' ) ] ], state.status, function ( v ) { state.status = v; state.page = 1; load(); } ),
 				( d.counts.queued || d.counts.running ) ? run( load, msg ) : null ) );
-			if ( ! d.items.length ) { out.appendChild( note( __( 'No drafts.' ) ) ); return; }
+			if ( ! d.items.length ) { out.appendChild( note( __( 'No drafts with this status. Choose a page under "Pages" or plan a new page above to start one.' ), 'empty' ) ); return; }
 			out.appendChild( grid( [ __( 'Page' ), __( 'Kind' ), __( 'Status' ), __( 'Date' ), '' ], d.items.map( function ( j ) {
 				return [ j.page ? h( 'span', null, kit.link( j.page ) ) : j.title, MODE[ j.mode ] || j.mode, h( 'span', null, kit.pill( STATUS[ j.status ] || j.status, j.status === 'draft' ), j.note ? ' ' + j.note : '', j.stale ? ' ' + __( 'The page changed meanwhile.' ) : '' ), day( j.updated ),
 					btn( __( 'Open' ), 'seo-button--secondary', function () { top.textContent = ''; job( top, j.id, load ); top.scrollIntoView(); } ) ];
 			} ) ) );
 		} );
 		kit.panel( body, __( 'Keyword briefs' ), '', 'content/briefs', { page: 1 }, function ( out, d, load, msg ) {
-			if ( ! d.items.length ) { out.appendChild( note( __( 'No briefs.' ) ) ); return; }
+			if ( ! d.items.length ) { out.appendChild( note( __( 'No briefs yet. A brief is saved when you plan a page.' ), 'empty' ) ); return; }
 			out.appendChild( grid( [ __( 'Title' ), __( 'Main phrase' ), __( 'Date' ), '' ], d.items.map( function ( b ) {
 				var del = btn( __( 'Delete' ), '', function () { if ( window.confirm( __( 'Delete this brief?' ) ) ) { api( 'content/briefs/' + b.id, 'DELETE' ).then( load ).catch( fail( msg ) ); } } );
 				return [ b.title, b.data.primary, day( b.updated ), h( 'div', { 'class': 'seo-ai-row' }, btn( __( 'Open' ), 'seo-button--secondary', function () { top.textContent = ''; briefForm( top, 'content/briefs/' + b.id ); top.scrollIntoView(); } ), del ) ];
@@ -124,13 +134,16 @@
 	function run( load, msg ) {
 		var b = btn( __( 'Write now' ), 'seo-button--primary', function () {
 			busy( b, true );
-			( function next() {
-				setStatus( msg, __( 'Writing… this can take a few minutes.' ) );
-				return api( 'content/jobs/run', 'POST', {} ).then( function ( r ) {
-					if ( r.error ) { setStatus( msg, r.error, 'error' ); }
-					return r.done && ! r.stopped && ! r.error && r.remaining ? next() : load();
-				} );
-			}() ).catch( fail( msg ) ).then( function () { busy( b, false ); } );
+			window.seoSuiteAIUI.askCost( 'drafts', __( 'Write the waiting drafts?' ) ).then( function ( go ) {
+				if ( ! go ) { return null; }
+				return ( function next() {
+					setStatus( msg, __( 'Writing… this can take a few minutes.' ) );
+					return api( 'content/jobs/run', 'POST', {} ).then( function ( r ) {
+						if ( r.error ) { setStatus( msg, r.error, 'error' ); }
+						return r.done && ! r.stopped && ! r.busy && ! r.error && r.remaining ? next() : load();
+					} );
+				}() );
+			} ).catch( fail( msg ) ).then( function () { busy( b, false ); } );
 		} );
 		return b;
 	}
@@ -151,7 +164,7 @@
 				post_type: kit.select( ( b.types || [] ).map( function ( t ) { return [ t, t ]; } ), d.post_type || 'page' )
 			};
 			if ( b.obj ) { c.appendChild( h( 'p', null, __( 'Page:' ) + ' ', kit.link( b.page ), ' ', kit.pill( MODE[ b.mode.mode ] || __( 'Not possible' ), !! b.mode.mode ) ) ); }
-			if ( b.mode && b.mode.why ) { c.appendChild( note( b.mode.why ) ); }
+			if ( b.mode && b.mode.why ) { c.appendChild( note( b.mode.why, 'info' ) ); }
 			if ( ! b.obj ) { wrap.appendChild( kit.field( __( 'Working title' ), f.title ) ); wrap.appendChild( kit.field( __( 'Create as' ), f.post_type ) ); }
 			wrap.appendChild( kit.field( __( 'Main keyphrase' ), f.primary ) );
 			wrap.appendChild( kit.field( __( 'Secondary keyphrases' ), f.secondary, __( 'One per line, at most 5.' ) ) );
@@ -207,6 +220,7 @@
 			var picks = {};
 			el.appendChild( grid( [ __( 'Use as' ), __( 'Phrase' ), __( 'Source' ), __( 'Search Console' ), __( 'Search volume and difficulty' ) ], d.items.map( function ( i ) {
 				var s = kit.select( [ [ '', '-' ], [ 'primary', __( 'Main' ) ], [ 'secondary', __( 'Secondary' ) ], [ 'related', __( 'Related' ) ], [ 'set', __( 'Keep in set' ) ] ], '', function ( v ) { picks[ i.phrase ] = { as: v, item: i }; } );
+				s.setAttribute( 'aria-label', i.phrase );
 				var g = i.data, pr = i.provider;
 				return [ s, i.phrase, ( i.sources || [] ).map( function ( x ) { return ( d.sources && d.sources[ x ] ) || SRC[ x ] || x; } ).join( ', ' ), g && g.impressions !== undefined ? fmt( __( '%d impressions, position %s' ), g.impressions, g.position === null ? '-' : g.position ) : __( 'No data' ), ! pr ? __( 'No data' ) : ( pr.volume === null ? __( 'No data' ) : pr.volume ) + ' / ' + ( pr.difficulty === null ? __( 'No data' ) : pr.difficulty ) + ' (' + pr.name + ', ' + pr.date + ')' ];
 			} ) ) );
@@ -247,7 +261,7 @@
 			return b;
 		}
 		function rejectRow() {
-			var why = input( '', { placeholder: __( 'Why? (helps future drafts)' ) } );
+			var why = input( '', { placeholder: __( 'Why? (helps future drafts)' ), 'aria-label': __( 'Why? (helps future drafts)' ) } );
 			return h( 'div', { 'class': 'seo-ai-row' }, why, button( __( 'Reject' ), 'reject', function () { return { why: why.value }; } ) );
 		}
 		function draw( j ) {
@@ -290,7 +304,7 @@
 			out.appendChild( h( 'h3', { 'class': 'seo-ai__h3', text: fmt( __( 'Text (%d words)' ), j.words ) } ) );
 			if ( j.mode === 'create' ) { out.appendChild( kit.field( __( 'Page title' ), title ) ); }
 			j.sections.forEach( function ( s, n ) {
-				var head = input( s.heading, { placeholder: __( 'Heading' ) } ), html = area( s.html, Math.min( 16, 4 + Math.round( s.html.length / 120 ) ) ), wish = input( '', { placeholder: __( 'What should be different?' ) } ), gone = h( 'input', { type: 'checkbox' } );
+				var head = input( s.heading, { placeholder: __( 'Heading' ), 'aria-label': __( 'Heading' ) } ), html = area( s.html, Math.min( 16, 4 + Math.round( s.html.length / 120 ) ) ), wish = input( '', { placeholder: __( 'What should be different?' ) } ), gone = h( 'input', { type: 'checkbox' } );
 				edits.push( function () { return gone.checked ? null : { heading: head.value, html: html.value }; } );
 				out.appendChild( h( 'details', { open: j.sections.length < 4 || null }, h( 'summary', { text: s.heading || __( 'Opening' ) } ), kit.field( __( 'Heading' ), head ), h( 'div', { 'class': 'seo-ai-draft' }, safe( s.html ) ), kit.field( __( 'HTML' ), html ),
 					h( 'div', { 'class': 'seo-ai-row' }, wish, button( __( 'Let the AI rewrite this section' ), 'section', function () { return { n: n, wish: wish.value }; } ), h( 'label', null, gone, ' ' + __( 'Leave out' ) ) ) ) );
@@ -298,13 +312,13 @@
 			out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, button( __( 'Save edits and check again' ), 'edit', function () { return { title: title.value, sections: edits.map( function ( e ) { return e(); } ).filter( Boolean ) }; } ), j.preview ? h( 'a', { 'class': 'seo-button seo-button--secondary', href: j.preview, target: '_blank', rel: 'noopener', text: __( 'Preview in the theme' ) } ) : null ) );
 			if ( j.diff ) { var df = h( 'div', { 'class': 'seo-ai-diff' } ); df.innerHTML = j.diff; /* escaped by wp_text_diff() on the server */ out.appendChild( h( 'details', null, h( 'summary', { text: __( 'Compare with the page now' ) } ), df ) ); }
 			out.appendChild( h( 'h3', { 'class': 'seo-ai__h3', text: __( 'Checks' ) } ) );
-			if ( ! j.checks.length ) { out.appendChild( note( __( 'No problems found by the automatic checks. Please still read the text.' ) ) ); }
+			if ( ! j.checks.length ) { out.appendChild( note( __( 'No problems found by the automatic checks. Please still read the text.' ), 'ok' ) ); }
 			out.appendChild( h( 'ul', { 'class': 'seo-ai-checks' }, j.checks.map( function ( k ) {
 				var cb = k.level === 'confirm' ? h( 'input', { type: 'checkbox' } ) : null;
 				if ( cb ) { cb.addEventListener( 'change', function () { ticks[ k.id ] = cb.checked; } ); }
 				return h( 'li', null, h( 'label', null, cb, ' ', kit.pill( k.level === 'block' ? __( 'Must be fixed' ) : k.level === 'confirm' ? __( 'Please confirm' ) : __( 'Note' ), k.level === 'note' ), ' ' + k.text + ( k.detail ? ': ' : '' ), k.detail ? h( 'em', { text: k.detail } ) : null ) );
 			} ) ) );
-			var reason = input( '', { placeholder: __( 'Reason for changing this page now' ) } );
+			var reason = input( '', { placeholder: __( 'Reason for changing this page now' ), 'aria-label': __( 'Reason for changing this page now' ) } );
 			if ( j.hold ) { out.appendChild( note( j.hold.text ) ); out.appendChild( reason ); }
 			if ( ! j.can ) { out.appendChild( note( __( 'You may not edit this page.' ) ) ); return; }
 			out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, button( j.format === 'copy' ? __( 'Approve for copying' ) : j.mode === 'create' ? __( 'Approve: create a WordPress draft' ) : __( 'Approve and write to the page' ), 'approve', function () {
@@ -329,7 +343,7 @@
 
 	function sets( body ) {
 		kit.panel( body, __( 'Keyword sets' ), __( 'Saved research. Each phrase keeps its source; figures appear only where a source delivered them.' ), 'content/sets', { page: 1 }, function ( out, d, load, msg ) {
-			if ( ! d.items.length ) { out.appendChild( note( __( 'No sets. Save phrases from a brief to create one.' ) ) ); return; }
+			if ( ! d.items.length ) { out.appendChild( note( __( 'No sets yet. Save phrases from a brief to create one.' ), 'empty' ) ); return; }
 			d.items.forEach( function ( s ) {
 				out.appendChild( h( 'details', null, h( 'summary', { text: s.title + ' (' + ( s.data.items || [] ).length + ')' } ), grid( [ __( 'Phrase' ), __( 'Source' ) ], ( s.data.items || [] ).map( function ( i ) { return [ i.phrase, SRC[ i.source ] || i.source ]; } ) ),
 					h( 'div', { 'class': 'seo-ai-row' }, btn( __( 'Delete' ), '', function () { if ( window.confirm( __( 'Delete this set?' ) ) ) { api( 'content/briefs/' + s.id, 'DELETE' ).then( load ).catch( fail( msg ) ); } } ) ) ) );
@@ -337,7 +351,7 @@
 		} );
 	}
 
-	if ( ! ui.cfg.configured ) { root.appendChild( note( __( 'Connect an AI provider in the settings to write drafts. Finding pages and saving briefs works without one.' ) ) ); }
+	if ( ! ui.cfg.configured ) { root.appendChild( note( __( 'Connect an AI provider in the settings to write drafts. Finding pages and saving briefs works without one.' ), 'info' ) ); }
 	if ( start.opportunity || start.obj ) { newBrief = start.opportunity ? { opportunity: start.opportunity } : { type: start.type, obj: start.obj }; }
 	if ( start.job ) { openJob = start.job; }
 	if ( newBrief || openJob ) { window.location.hash = 'drafts'; }

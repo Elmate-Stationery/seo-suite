@@ -13,6 +13,9 @@ defined( 'ABSPATH' ) || exit;
 
 final class Network_Admin {
 
+	/** Sites shown at once. */
+	const PER_PAGE = 100;
+
 	public function register() {
 		if ( ! is_multisite() ) {
 			return;
@@ -29,7 +32,10 @@ final class Network_Admin {
 		if ( ! current_user_can( 'manage_network_options' ) ) {
 			return;
 		}
-		$sites = get_sites( array( 'number' => 200 ) );
+		$total = (int) get_sites( array( 'count' => true ) );
+		$pages = max( 1, (int) ceil( $total / self::PER_PAGE ) );
+		$page  = min( $pages, max( 1, isset( $_GET['paged'] ) ? absint( $_GET['paged'] ) : 1 ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$sites = get_sites( array( 'number' => self::PER_PAGE, 'offset' => ( $page - 1 ) * self::PER_PAGE, 'orderby' => 'id' ) );
 		echo '<div class="wrap"><h1>' . esc_html__( 'SEO Suite network overview', 'seo-suite' ) . '</h1>';
 		echo '<p>' . esc_html__( 'Each site keeps its own settings and its own seo_ tables.', 'seo-suite' ) . '</p>';
 		echo '<table class="widefat striped"><thead><tr><th>' . esc_html__( 'Site', 'seo-suite' ) . '</th><th>' . esc_html__( 'Plugin version', 'seo-suite' ) . '</th><th>' . esc_html__( 'Database version', 'seo-suite' ) . '</th></tr></thead><tbody>';
@@ -40,6 +46,21 @@ final class Network_Admin {
 			echo '<tr><td>' . esc_html( $site->domain . $site->path ) . '</td><td>' . esc_html( $ver ? $ver : '-' ) . '</td><td>' . esc_html( $db ? $db : '-' ) . '</td></tr>';
 		}
 		echo '</tbody></table>';
+		if ( $pages > 1 ) {
+			/* translators: %d: number of sites */
+			echo '<div class="tablenav"><div class="tablenav-pages"><span class="displaying-num">' . esc_html( sprintf( _n( '%d site', '%d sites', $total, 'seo-suite' ), $total ) ) . '</span> ';
+			echo wp_kses_post(
+				paginate_links(
+					array(
+						'base'    => add_query_arg( array( 'page' => 'seo-suite-network', 'paged' => '%#%' ), network_admin_url( 'admin.php' ) ),
+						'format'  => '',
+						'current' => $page,
+						'total'   => $pages,
+					)
+				)
+			);
+			echo '</div></div>';
+		}
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin-top:16px">';
 		wp_nonce_field( 'seo_suite_network_repair' );
 		echo '<input type="hidden" name="action" value="seo_suite_network_repair" />';

@@ -16,6 +16,7 @@ final class Agent {
 
 	/** Screens with their own script: tab => file in assets/js. */
 	const SCREENS = array(
+		'assistant'   => 'ai-assistant',
 		'insights' => 'ai-insights',
 		'results'  => 'ai-results',
 		'competitors' => 'ai-competitors',
@@ -42,6 +43,7 @@ final class Agent {
 			return;
 		}
 		wp_enqueue_style( 'seo-suite-ai', SEO_SUITE_URL . 'assets/css/ai.css', array( 'seo-suite-admin' ), SEO_SUITE_VERSION );
+		wp_enqueue_style( 'seo-suite-ai-ui', SEO_SUITE_URL . 'assets/css/ai-ui.css', array( 'seo-suite-ai' ), SEO_SUITE_VERSION );
 		wp_enqueue_script( 'seo-suite-ai-agent', SEO_SUITE_URL . 'assets/js/ai-agent.js', array( 'seo-suite-admin', 'wp-i18n' ), SEO_SUITE_VERSION, true );
 		wp_set_script_translations( 'seo-suite-ai-agent', 'seo-suite' );
 		// phpcs:ignore WordPress.Security.NonceVerification
@@ -95,6 +97,15 @@ final class Agent {
 		$url = Menu::url( 'ai-agent', array( 'tab' => 'dashboard' ) );
 		echo '<div class="notice notice-success is-dismissible"><p>';
 		echo esc_html( sprintf( /* translators: %d: number of items */ _n( '%d item added to the AI SEO queue.', '%d items added to the AI SEO queue.', $n, 'seo-suite' ), $n ) );
+		$e = $n > 0 ? Budget::estimate( $n ) : array();
+		if ( isset( $e['low'] ) ) {
+			/* translators: 1: USD, 2: USD */
+			echo ' ' . esc_html( sprintf( __( 'Expected cost: $%1$s to $%2$s.', 'seo-suite' ), $e['low'], $e['high'] ) );
+		}
+		if ( isset( $e['max'] ) ) {
+			/* translators: %s: USD */
+			echo ' ' . esc_html( sprintf( __( 'The limits allow at most $%s today.', 'seo-suite' ), $e['max'] ) );
+		}
 		if ( current_user_can( Capabilities::MANAGE ) ) {
 			echo ' <a href="' . esc_url( $url ) . '">' . esc_html__( 'Open AI Agent', 'seo-suite' ) . '</a>';
 		}

@@ -73,7 +73,7 @@ final class Stability {
 
 	/* Importance ------------------------------------------------------------ */
 
-	/** @return array{level:int,why:string} 0 normal, 1 important, 2 protected. */
+	/** @return array{level:int,why:string} 0 normal, 1 important, 2 protected by its results, 3 protected by a person. */
 	public static function protection( $type, $id ) {
 		$s = self::state( $type, $id );
 		$l = $s ? (int) $s['protection'] : 0;
@@ -86,6 +86,14 @@ final class Stability {
 
 	public static function important( $type, $id ) {
 		return 'home' === $type || self::protection( $type, $id )['level'] > 0;
+	}
+
+	/** A person protects a page, or takes their own protection back. */
+	public static function set_by_hand( $type, $id, $on, $why = '' ) {
+		$why = mb_substr( trim( sanitize_text_field( (string) $why ) ), 0, 190 );
+		self::save( $type, (int) $id, array( 'protection' => $on ? 3 : 0, 'protect_why' => $on ? ( '' !== $why ? $why : __( 'Protected by hand', 'seo-suite' ) ) : '' ) );
+		Audit::log( 'protection', array( 'level' => $on ? 3 : 0, 'why' => $why ), $type, (int) $id );
+		return self::protection( $type, $id );
 	}
 
 	/** Find the pages that already do well. Runs daily. Without enough Search Console data nothing is protected. */

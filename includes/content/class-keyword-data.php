@@ -8,8 +8,11 @@
 
 namespace SEO_Suite\Content;
 
+use SEO_Suite\AI\Budget;
+use SEO_Suite\AI\Gate;
 use SEO_Suite\AI\Secrets;
 use SEO_Suite\AI\Settings;
+use SEO_Suite\AI\Store;
 use SEO_Suite\Competitors\Keywords;
 use SEO_Suite\Database;
 use SEO_Suite\Evidence\Audit;
@@ -192,13 +195,27 @@ final class Keyword_Data {
 
 	/** @return array|\WP_Error result of the first task */
 	private static function call( $url, array $body ) {
-		$res = wp_remote_post( $url, array( 'timeout' => 45, 'redirection' => 0, 'headers' => array( 'Authorization' => 'Basic ' . base64_encode( Secrets::get( 'dataforseo' ) ), 'Content-Type' => 'application/json' ), 'body' => wp_json_encode( $body ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
+		$stop = Gate::check();
+		if ( $stop ) {
+			return $stop;
+		}
+		$bill = Budget::book( array( 'kind' => 'keyword', 'object' => 0, 'task' => '' ), 'dataforseo', '', (float) Settings::get( 'kd_reserve' ) );
+		if ( is_wp_error( $bill ) ) {
+			return $bill;
+		}
+		$res  = wp_remote_post( $url, array( 'timeout' => 45, 'redirection' => 0, 'headers' => array( 'Authorization' => 'Basic ' . base64_encode( Secrets::get( 'dataforseo' ) ), 'Content-Type' => 'application/json' ), 'body' => wp_json_encode( $body ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
 		if ( is_wp_error( $res ) ) {
+			Budget::settle( $bill, 'unsure', array( 'error' => $res->get_error_message() ) );
 			return $res;
 		}
 		$j    = json_decode( wp_remote_retrieve_body( $res ), true );
 		$task = isset( $j['tasks'][0] ) ? $j['tasks'][0] : array();
 		$code = (int) wp_remote_retrieve_response_code( $res );
+		if ( isset( $j['cost'] ) && is_numeric( $j['cost'] ) ) { // What the service charged, also for an error.
+			Store::close_log( $bill, array( 'cost' => (float) $j['cost'], 'state' => 'done', 'ok' => 200 === $code && isset( $task['status_code'] ) && 20000 === (int) $task['status_code'] ? 1 : 0 ) );
+		} else {
+			Budget::settle( $bill, $code >= 400 && $code < 500 && 408 !== $code ? 'free' : 'unsure', array( 'error' => 'HTTP ' . $code ) );
+		}
 		if ( 200 !== $code || ! isset( $task['status_code'] ) || 20000 !== (int) $task['status_code'] ) {
 			$m = isset( $task['status_message'] ) ? $task['status_message'] : ( isset( $j['status_message'] ) ? $j['status_message'] : $code );
 			return new \WP_Error( 'seo_suite_kd', sprintf( /* translators: %s: message */ __( 'The keyword service answered: %s', 'seo-suite' ), sanitize_text_field( (string) $m ) ), array( 'status' => 502 ) );

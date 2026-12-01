@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.12.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -19,12 +19,50 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * Importers for Yoast SEO, Rank Math, All in One SEO and SEOPress
 * Blocks: FAQ, How-to, Breadcrumbs, Siblings, Subpages
 * Setup wizard, task list, alert center, dashboard widget, admin bar menu, multisite overview
-* AI agent (Claude, ChatGPT, Gemini, or any compatible service such as DeepSeek, Mistral, Grok, OpenRouter or a local model): SEO titles, descriptions, keyphrases, social text, alt text, excerpts, product descriptions and FAQs, with review, approval and revert
+* AI agent (Claude, ChatGPT, Gemini, DeepSeek, Mistral, Grok or OpenRouter): SEO titles, descriptions, keyphrases, social text, alt text, excerpts, product descriptions and FAQs, with review, approval and revert
 * Google Search Console: clicks, impressions, click-through rate and position per page, with insights for near-page-one, low click-through, declining and competing pages
 * Keyword ideas from real autocomplete queries and competitor page analysis. No invented search volume, difficulty or rankings
+* Competitors: watched pages, confirmed product changes and opportunities, from your own crawl
+* Content drafts, category texts and internal links, always for approval and with undo
+* Assistant for questions about your own figures, chat in the editor, notes, and checks of AI search answers
 * MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 1.2.0 =
+* New: spending limits that hold before a request is sent: $1 a day, $10 a month and $0.25 per task by default, plus 20 requests a day. The highest possible cost is reserved first and replaced by the real one.
+* New: Stop all AI requests, Pause background work, and cancel for queued pages, drafts and batches.
+* New: one AI task at a time for the whole site. Background automation needs a budget that an administrator saved.
+* Changed: after a timeout nothing is sent again by itself. Every attempt counts. Unknown prices are refused. Web search is off until you allow it.
+
+= 1.1.0 =
+* New: SEO Suite > Help shows the guides, all chapters and the changelog inside WordPress, with search. Every SEO Suite and AI Agent screen links to its chapter. For everyone who can use SEO Suite.
+
+= 1.0.3 =
+* New: protect a page by hand, in the editor and on the Content screen.
+* Automatic mode no longer applies social texts; they wait for approval.
+* Redirect export to .htaccess and Nginx keeps every type (307, 308, 451) and the folder of the site. Rules a server cannot express become comments.
+* Product schema names the person or organization the site represents as seller. The network overview lists all sites. Clearer texts for attachment pages and the Search Console key.
+
+= 1.0.2 =
+* Security: titles are escaped in the page title; text of pages with a password no longer appears in descriptions, schema, social tags or llms.txt; the headless endpoint shows only what any visitor may open; a regex redirect can no longer be led to another site.
+* Regex redirects: the target now replaces the whole address, also when the rule matches only a part of it, as in the .htaccess export. Patterns with | or @ work.
+* Robots rules of WordPress and other plugins are kept. Canonicals of split pages and of later pages of the posts page point to themselves. Titles with $ are printed in full.
+* Keyphrases with other scripts or quotes, and very long titles, are stored correctly. Keyphrases that were already damaged must be entered again.
+* Crawl optimization: searches with an apostrophe no longer loop, folders are not doubled, and parameters of shops and ads are kept.
+* Sitemaps follow the same index rules as the robots tag; all pages of the author sitemap are listed. IndexNow sends every queued address. One failed AI search question no longer stops the others.
+
+= 1.0.1 =
+* AI Agent: new design of its screens. Suggestions show the search result now and as suggested, grouped menu, clearer dashboard, settings by section, and better use on phones and with a keyboard. Nothing else changed.
+
+= 1.0.0 =
+* Editor: three title and description options with a Google preview and checks, "Fix with AI" beside failed checks, and a chat that proposes marked changes to accept or ignore. Nothing is saved without you.
+* Assistant: answers from your stored figures only. Figures that are not in the data are removed. Steps wait for a click.
+* Notes (goals, rules, facts) for every AI text. Edits and rejections, with a reason, are counted and given as examples; rules the AI suggests wait for approval.
+* Cost: batch service for background pages (half price), a cheaper model for simple tasks, and another provider when the first fails. All off until chosen.
+* Link clicks without cookies or personal data, and Google Analytics (GA4) sessions from search in reports. Both off until chosen.
+* AI search: which AI crawlers robots.txt blocks, and whether answers with web search name your site, as single samples with date.
+* Deleting the plugin with its data also removes stored access tokens.
 
 = 0.12.0 =
 * Competitor changes can be explained by AI: only meaningful ones, each once, only the changed text, and no figures that are not in the data. Ideas wait as opportunities.

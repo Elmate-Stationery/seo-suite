@@ -48,6 +48,54 @@ final class Store {
 		return $input;
 	}
 
+	/** The pattern of a regex redirect. The delimiter cannot occur in an address, so nothing needs escaping. */
+	private static function pattern( $origin ) {
+		return "\x01" . str_replace( "\x01", '', (string) $origin ) . "\x01i";
+	}
+
+	/**
+	 * Where a regex redirect leads for this path, or null when it does not apply. The whole target replaces the whole
+	 * address. Captured text fills $1, ${1} or \1, and can never change the site the target names.
+	 *
+	 * @return string|null
+	 */
+	public static function match_regex( array $row, $path ) {
+		if ( 1 !== @preg_match( self::pattern( $row['origin'] ), $path, $m ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			return null;
+		}
+		return in_array( (int) $row['type'], array( 410, 451 ), true ) ? '' : self::expand( (string) $row['target'], $m );
+	}
+
+	private static function expand( $target, array $m ) {
+		$ref = '/\$\{(\d{1,2})\}|\$(\d{1,2})|\\\\(\d{1,2})/';
+		$to  = preg_replace_callback(
+			$ref,
+			static function ( $g ) use ( $m ) {
+				$n = (int) end( $g );
+				return isset( $m[ $n ] ) ? $m[ $n ] : '';
+			},
+			$target
+		);
+		$to = preg_replace( '/[\x00-\x20]+/', '', (string) $to );
+		if ( ! preg_match( '#^(?:https?:)?//([^/?\#]*)#i', $target, $h ) ) {
+			return home_url( '/' . ltrim( $to, '/\\' ) );
+		}
+		$host = strtolower( preg_replace( '/:\d+$/', '', $h[1] ) );
+		$real = strtolower( (string) wp_parse_url( $to, PHP_URL_HOST ) );
+		if ( ! preg_match( $ref, $host ) ) {
+			return $host === $real ? $to : null;
+		}
+		if ( ! preg_match( '/^[a-z0-9.-]+$/', $real ) ) {
+			return null;
+		}
+		$parts = preg_split( $ref, $host );
+		$end   = end( $parts );
+		if ( '' !== $end ) { // https://$1.example.com/
+			return '.' === $end[0] && false !== strpos( $end, '.', 1 ) && substr( $real, -strlen( $end ) ) === $end ? $to : null;
+		}
+		return $parts[0] === $real ? $to : null; // https://example.com$1
+	}
+
 	/**
 	 * Validate and normalise a redirect row.
 	 *
@@ -65,7 +113,7 @@ final class Store {
 		}
 
 		if ( 'regex' === $format ) {
-			if ( false === @preg_match( '@' . str_replace( '@', '\@', $origin ) . '@i', '' ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			if ( false === @preg_match( self::pattern( $origin ), '' ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
 				return new \WP_Error( 'seo_suite_bad_regex', __( 'That regular expression is not valid.', 'seo-suite' ), array( 'status' => 400 ) );
 			}
 		} else {
@@ -229,26 +277,65 @@ final class Store {
 
 		$lines = array();
 		foreach ( $rows as $r ) {
-			$to = preg_match( '#^https?://#', $r['target'] ) ? $r['target'] : home_url( $r['target'] );
-			if ( 'htaccess' === $format ) {
-				if ( in_array( (int) $r['type'], array( 410, 451 ), true ) ) {
-					$lines[] = 'plain' === $r['format'] ? 'Redirect ' . (int) $r['type'] . ' ' . $r['origin'] : 'RewriteRule ' . $r['origin'] . ' - [G]';
-				} else {
-					$lines[] = 'plain' === $r['format'] ? 'Redirect ' . (int) $r['type'] . ' ' . $r['origin'] . ' ' . $to : 'RedirectMatch ' . (int) $r['type'] . ' ' . $r['origin'] . ' ' . $to;
-				}
-			} else {
-				if ( in_array( (int) $r['type'], array( 410, 451 ), true ) ) {
-					$lines[] = 'location ' . ( 'plain' === $r['format'] ? '= ' : '~* ' ) . $r['origin'] . ' { return ' . (int) $r['type'] . '; }';
-				} else {
-					$flag    = in_array( (int) $r['type'], array( 301, 308 ), true ) ? 'permanent' : 'redirect';
-					$lines[] = 'plain' === $r['format'] ? 'rewrite ^' . preg_quote( $r['origin'], '#' ) . '$ ' . $to . ' ' . $flag . ';' : 'rewrite ' . $r['origin'] . ' ' . $to . ' ' . $flag . ';';
-				}
-			}
+			$lines[] = self::export_line( $r, $format );
 		}
 		return array(
 			'filename' => 'htaccess' === $format ? 'seo-suite-redirects.htaccess' : 'seo-suite-redirects.nginx.conf',
 			'content'  => '# SEO Suite redirects (' . gmdate( 'c' ) . ")\n" . implode( "\n", $lines ) . "\n",
 		);
+	}
+
+	/**
+	 * One rule for a server configuration. A rule the server cannot express becomes a comment, never another rule.
+	 *
+	 * @param string $server htaccess or nginx.
+	 */
+	public static function export_line( array $r, $server ) {
+		$clean = static function ( $s ) {
+			return preg_replace( '/[\x00-\x1f\x7f]+/', '', (string) $s );
+		};
+		$quote = static function ( $s ) {
+			return '"' . str_replace( array( '\\', '"' ), array( '\\\\', '\\"' ), $s ) . '"';
+		};
+		$type   = (int) $r['type'];
+		$plain  = 'regex' !== $r['format'];
+		$gone   = in_array( $type, array( 410, 451 ), true );
+		$apache = 'htaccess' === $server;
+		$origin = $clean( $r['origin'] );
+		$to     = $clean( $r['target'] );
+		$base   = rtrim( (string) wp_parse_url( home_url(), PHP_URL_PATH ), '/' );
+		$skip   = '# ' . $type . ' ' . $origin . ( $gone ? '' : ' ' . $to ) . ' - ';
+
+		if ( ! preg_match( '#^(?:https?:)?//#i', $to ) ) {
+			$to = home_url( '/' . ltrim( $to, '/' ) );
+		}
+		if ( $plain ) {
+			if ( false !== strpos( $origin, '?' ) ) {
+				return $skip . 'not exported: addresses with a query string stay with the plugin';
+			}
+			$origin = $base . $origin;
+		} else {
+			if ( '' !== $base && '^' === substr( $origin, 0, 1 ) ) { // The plugin compares without the folder of the site, the server with it.
+				if ( false !== strpos( $origin, '|' ) ) {
+					return $skip . 'not exported: add the folder of the site to this expression by hand';
+				}
+				$origin = '^' . preg_quote( $base, '#' ) . substr( $origin, 1 );
+			}
+			$to = preg_replace( '/\$\{(\d{1,2})\}|\\\\(\d{1,2})/', '\$$1$2', $to );
+		}
+
+		$exact = '^' . preg_quote( $origin, '#' ) . ( '/' === substr( $origin, -1 ) ? '$' : '/?$' );
+		if ( $apache ) {
+			// "Redirect" also takes everything below the address, so a target down there would loop.
+			$below = $plain && ( '/' === substr( $origin, -1 ) || 0 === strpos( strtolower( (string) wp_parse_url( $to, PHP_URL_PATH ) ), $origin . '/' ) );
+			$rule  = $plain && ! $below ? 'Redirect ' . $type . ' ' . $quote( $origin ) : 'RedirectMatch ' . $type . ' ' . $quote( '(?i)' . ( $plain ? $exact : $origin ) );
+			return $rule . ( $gone ? '' : ' ' . $quote( $to ) );
+		}
+		if ( ! $gone && preg_match( $plain ? '/\$/' : '/\$(?![1-9])/', $to ) ) {
+			return $skip . 'not exported: Nginx would read the $ as a variable';
+		}
+		// "rewrite" only knows 301 and 302.
+		return 'location ~* ' . $quote( $plain ? $exact : $origin ) . ' { return ' . $type . ( $gone ? '' : ' ' . $quote( $to ) ) . '; }';
 	}
 
 	/** @return array{created:int,skipped:int,errors:string[]} */

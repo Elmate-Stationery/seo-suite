@@ -23,27 +23,39 @@ $drafts  = ( isset( $drafts['draft'] ) ? $drafts['draft'] : 0 ) + ( isset( $draf
 $manage  = current_user_can( \SEO_Suite\Capabilities::MANAGE );
 
 View::render( 'partials/header', array( 'page_title' => __( 'AI Agent', 'seo-suite' ) ) );
-View::render(
-	'partials/sidebar',
-	array(
-		'active' => $tab,
-		'items'  => array_values( array_filter( array(
-			array( 'key' => 'dashboard', 'label' => __( 'Dashboard', 'seo-suite' ), 'url' => Menu::url( 'ai-agent' ) ),
-			array( 'key' => 'review', 'label' => __( 'Review queue', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'review' ) ), 'badge' => $pending ? (string) $pending : '' ),
-			array( 'key' => 'content', 'label' => __( 'Content', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'content' ) ), 'badge' => $drafts ? (string) $drafts : '' ),
-			array( 'key' => 'links', 'label' => __( 'Links', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'links' ) ) ),
-			array( 'key' => 'insights', 'label' => __( 'Insights & tools', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'insights' ) ) ),
-			array( 'key' => 'research', 'label' => __( 'Keywords & competitors', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'research' ) ) ),
-			array( 'key' => 'competitors', 'label' => __( 'Competitors', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'competitors' ) ), 'badge' => \SEO_Suite\Evidence\Alerts::open( 'competitor' ) ? (string) \SEO_Suite\Evidence\Alerts::open( 'competitor' ) : '' ),
-			array( 'key' => 'results', 'label' => __( 'Results & indexing', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'results' ) ), 'badge' => \SEO_Suite\Evidence\Alerts::open() ? (string) \SEO_Suite\Evidence\Alerts::open() : '' ),
-			array( 'key' => 'settings', 'label' => __( 'Settings', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'settings' ) ) ),
-			array( 'key' => 'log', 'label' => __( 'Activity log', 'seo-suite' ), 'url' => Menu::url( 'ai-agent', array( 'tab' => 'log' ) ) ),
-		), static function ( $i ) use ( $manage ) {
-			return $manage || in_array( $i['key'], array( 'content', 'links', 'review' ), true );
-		} ) ),
-	)
+$alerts = \SEO_Suite\Evidence\Alerts::open();
+$rivals = \SEO_Suite\Evidence\Alerts::open( 'competitor' );
+$nav    = array(
+	array( __( 'Work', 'seo-suite' ), array( 'dashboard' => __( 'Dashboard', 'seo-suite' ), 'review' => __( 'Review queue', 'seo-suite' ), 'content' => __( 'Content', 'seo-suite' ), 'links' => __( 'Links', 'seo-suite' ), 'assistant' => __( 'Assistant', 'seo-suite' ) ) ),
+	array( __( 'Research', 'seo-suite' ), array( 'insights' => __( 'Insights & tools', 'seo-suite' ), 'research' => __( 'Keyword research', 'seo-suite' ), 'competitors' => __( 'Competitors', 'seo-suite' ) ) ),
+	array( __( 'Results', 'seo-suite' ), array( 'results' => __( 'Results & indexing', 'seo-suite' ), 'log' => __( 'Activity log', 'seo-suite' ) ) ),
+	array( __( 'Setup', 'seo-suite' ), array( 'settings' => __( 'Settings', 'seo-suite' ) ) ),
 );
+$badges = array( 'review' => array( $pending, __( 'waiting for review', 'seo-suite' ) ), 'content' => array( $drafts, __( 'open drafts', 'seo-suite' ) ), 'competitors' => array( $rivals, __( 'new alerts', 'seo-suite' ) ), 'results' => array( $alerts, __( 'new alerts', 'seo-suite' ) ) );
 ?>
+<nav class="seo-nav" aria-label="<?php esc_attr_e( 'AI Agent sections', 'seo-suite' ); ?>">
+	<?php foreach ( $nav as $n => $group ) : ?>
+		<?php
+		$links = $manage ? $group[1] : array_intersect_key( $group[1], array_flip( array( 'content', 'links', 'review' ) ) );
+		if ( ! $links ) {
+			continue;
+		}
+		?>
+		<p class="seo-ai-nav__group" id="seo-ai-nav-<?php echo (int) $n; ?>"><?php echo esc_html( $group[0] ); ?></p>
+		<ul class="seo-nav__list" aria-labelledby="seo-ai-nav-<?php echo (int) $n; ?>">
+			<?php foreach ( $links as $key => $label ) : ?>
+				<li>
+					<a class="seo-nav__link<?php echo $key === $tab ? ' is-active' : ''; ?>" href="<?php echo esc_url( Menu::url( 'ai-agent', 'dashboard' === $key ? array() : array( 'tab' => $key ) ) ); ?>"<?php echo $key === $tab ? ' aria-current="page"' : ''; ?>>
+						<?php echo esc_html( $label ); ?>
+						<?php if ( ! empty( $badges[ $key ][0] ) ) : ?>
+							<span class="seo-nav__badge seo-nav__badge--alert"><?php echo (int) $badges[ $key ][0]; ?><span class="screen-reader-text"> <?php echo esc_html( $badges[ $key ][1] ); ?></span></span>
+						<?php endif; ?>
+					</a>
+				</li>
+			<?php endforeach; ?>
+		</ul>
+	<?php endforeach; ?>
+</nav>
 <main class="seo-main">
 <?php if ( 'settings' !== $tab ) : ?>
 	<?php
@@ -82,21 +94,38 @@ View::render(
 	</div>
 <?php else : ?>
 	<?php
-	$values = Settings::all();
+	$values = Settings::form();
 	$groups = Settings::groups();
 	$fields = Settings::fields();
 	?>
 	<section class="seo-card">
 		<h2 class="seo-card__title"><?php esc_html_e( 'AI Agent settings', 'seo-suite' ); ?></h2>
 		<p class="seo-card__desc"><?php esc_html_e( 'Page text is sent to the AI provider you choose. Only enable content types you are comfortable sending, and review the provider\'s data policy.', 'seo-suite' ); ?></p>
+		<div class="seo-ai-set">
+		<ul class="seo-ai-toc" aria-label="<?php esc_attr_e( 'Sections of the settings', 'seo-suite' ); ?>">
+			<?php foreach ( $groups as $gid => $group ) : ?>
+				<li><a href="#seo-ai-set-<?php echo esc_attr( $gid ); ?>"><?php echo esc_html( $group[0] ); ?></a></li>
+			<?php endforeach; ?>
+		</ul>
 		<form class="seo-form" data-ai-settings novalidate>
 			<?php foreach ( $groups as $gid => $group ) : ?>
+				<section class="seo-ai-sect" id="seo-ai-set-<?php echo esc_attr( $gid ); ?>">
 				<h3 class="seo-ai__h3"><?php echo esc_html( $group[0] ); ?></h3>
 				<?php if ( '' !== $group[1] ) : ?>
 					<p class="seo-card__desc"><?php echo esc_html( $group[1] ); ?></p>
 				<?php endif; ?>
 
 				<?php
+				if ( 'automation' === $gid && ! Settings::budget_confirmed() ) {
+					$preset = Settings::all();
+					if ( (float) $preset['daily_budget'] > 0 || (float) $preset['monthly_budget'] > 0 ) {
+						/* translators: 1: USD per day, 2: USD per month */
+						$say = sprintf( __( 'No budget entered yet, so nothing runs by itself. For work you start yourself, $%1$s per day and $%2$s per month apply.', 'seo-suite' ), number_format( (float) $preset['daily_budget'], 2 ), number_format( (float) $preset['monthly_budget'], 2 ) );
+					} else {
+						$say = __( 'No budget entered yet, so nothing runs by itself.', 'seo-suite' );
+					}
+					echo '<div class="seo-ai-note seo-ai-note--info">' . esc_html( $say ) . '</div>';
+				}
 				foreach ( $fields as $field ) {
 					if ( $field['group'] === $gid ) {
 						Form::field( $field, isset( $values[ $field['key'] ] ) ? $values[ $field['key'] ] : '' );
@@ -132,7 +161,7 @@ View::render(
 							<p class="seo-field__help"><?php esc_html_e( 'Set in wp-config.php (SEO_SUITE_GSC_KEY).', 'seo-suite' ); ?></p>
 						<?php else : ?>
 							<textarea class="seo-input seo-input--mono" rows="4" id="seo-ai-key-gsc" name="key_gsc" autocomplete="off" spellcheck="false" placeholder="<?php echo esc_attr( Secrets::has( 'gsc' ) ? Secrets::hint( 'gsc' ) . ' — ' . __( 'saved. Paste a new JSON file to replace.', 'seo-suite' ) : '{ "type": "service_account", ... }' ); ?>"></textarea>
-							<p class="seo-field__help"><?php esc_html_e( 'Create a service account in Google Cloud, enable the Search Console API, download its JSON key, then add its client_email as a Restricted user in Search Console. Read-only access is used. Stored encrypted.', 'seo-suite' ); ?></p>
+							<p class="seo-field__help"><?php esc_html_e( 'Create a service account in Google Cloud, enable the Search Console API, download its JSON key, then add its client_email as a user with Full permission in Search Console (Restricted is enough for search figures, but not for index checks). The plugin only reads. Stored encrypted.', 'seo-suite' ); ?></p>
 							<?php if ( Secrets::has( 'gsc' ) ) : ?>
 								<label class="seo-ai__clear"><input type="checkbox" name="clear_gsc" value="1"> <?php esc_html_e( 'Remove the saved service account', 'seo-suite' ); ?></label>
 							<?php endif; ?>
@@ -165,6 +194,7 @@ View::render(
 					}
 					?>
 				<?php endif; ?>
+				</section>
 			<?php endforeach; ?>
 
 			<div class="seo-form__footer">
@@ -173,6 +203,7 @@ View::render(
 				<span class="seo-form__status" role="status" aria-live="polite"></span>
 			</div>
 		</form>
+		</div>
 	</section>
 <?php endif; ?>
 </main>
