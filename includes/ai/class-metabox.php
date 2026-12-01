@@ -41,9 +41,16 @@ final class Metabox {
 		}
 		echo '</p>';
 		$p = \SEO_Suite\Evidence\Stability::protection( 'post', $post->ID );
-		if ( $p['level'] ) {
-			echo '<p><strong>' . esc_html__( 'Protected page:', 'seo-suite' ) . '</strong> ' . esc_html( $p['why'] ) . '</p>';
+		echo '<p>';
+		if ( $p['level'] >= 2 ) {
+			echo '<span data-seo-protect-now><strong>' . esc_html__( 'Protected page:', 'seo-suite' ) . '</strong> ' . esc_html( $p['why'] ) . '</span> ';
+		} elseif ( $p['level'] ) {
+			echo '<strong>' . esc_html__( 'Important page:', 'seo-suite' ) . '</strong> ' . esc_html( $p['why'] ) . ' ';
 		}
+		if ( 2 !== $p['level'] ) { // Protection found in the results ends by itself.
+			echo '<button type="button" class="button button-small" data-seo-protect="' . ( 3 === $p['level'] ? '0' : '1' ) . '">' . ( 3 === $p['level'] ? esc_html__( 'Remove protection', 'seo-suite' ) : esc_html__( 'Protect this page', 'seo-suite' ) ) . '</button> <span role="status" aria-live="polite" data-seo-protect-msg></span>';
+		}
+		echo '</p>';
 	}
 
 	public static function render( $post ) {
@@ -84,7 +91,15 @@ final class Metabox {
 			return;
 		}
 		$post = get_post();
-		if ( ! $post || ! self::visible( $post->post_type ) || ! Settings::is_configured() ) {
+		if ( ! $post || ! self::visible( $post->post_type ) ) {
+			return;
+		}
+		if ( 'publish' === $post->post_status && current_user_can( Capabilities::MANAGE ) ) {
+			wp_enqueue_script( 'seo-suite-protect', SEO_SUITE_URL . 'assets/js/protect.js', array( 'wp-api-fetch', 'wp-i18n' ), SEO_SUITE_VERSION, true );
+			wp_set_script_translations( 'seo-suite-protect', 'seo-suite' );
+			wp_localize_script( 'seo-suite-protect', 'seoSuiteProtect', array( 'id' => (int) $post->ID ) );
+		}
+		if ( ! Settings::is_configured() ) {
 			return;
 		}
 		wp_enqueue_style( 'seo-suite-ai-editor', SEO_SUITE_URL . 'assets/css/ai.css', array(), SEO_SUITE_VERSION );

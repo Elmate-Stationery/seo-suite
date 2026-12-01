@@ -132,7 +132,7 @@ A page set to "Yes" in *Show in search results* stays indexable even if its type
 
 | Setting | Default | Effect |
 |---|---|---|
-| Media pages: *Redirect attachment pages to the file* | on | Visitors of an attachment page are sent to the page it was uploaded to, if that is published; otherwise to the file |
+| Media pages: *Redirect attachment pages* | on | Visitors of an attachment page are sent to the page it was uploaded to, if that is published; otherwise to the file |
 | Author archives: *Disable* | off | Author addresses redirect to the homepage. Use on sites with one author |
 | Date archives: *Disable* | off | Date addresses redirect to the homepage |
 | Format archives: *Disable* | on | Post format addresses redirect to the homepage |

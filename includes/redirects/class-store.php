@@ -277,26 +277,65 @@ final class Store {
 
 		$lines = array();
 		foreach ( $rows as $r ) {
-			$to = preg_match( '#^https?://#', $r['target'] ) ? $r['target'] : home_url( $r['target'] );
-			if ( 'htaccess' === $format ) {
-				if ( in_array( (int) $r['type'], array( 410, 451 ), true ) ) {
-					$lines[] = 'plain' === $r['format'] ? 'Redirect ' . (int) $r['type'] . ' ' . $r['origin'] : 'RewriteRule ' . $r['origin'] . ' - [G]';
-				} else {
-					$lines[] = 'plain' === $r['format'] ? 'Redirect ' . (int) $r['type'] . ' ' . $r['origin'] . ' ' . $to : 'RedirectMatch ' . (int) $r['type'] . ' ' . $r['origin'] . ' ' . $to;
-				}
-			} else {
-				if ( in_array( (int) $r['type'], array( 410, 451 ), true ) ) {
-					$lines[] = 'location ' . ( 'plain' === $r['format'] ? '= ' : '~* ' ) . $r['origin'] . ' { return ' . (int) $r['type'] . '; }';
-				} else {
-					$flag    = in_array( (int) $r['type'], array( 301, 308 ), true ) ? 'permanent' : 'redirect';
-					$lines[] = 'plain' === $r['format'] ? 'rewrite ^' . preg_quote( $r['origin'], '#' ) . '$ ' . $to . ' ' . $flag . ';' : 'rewrite ' . $r['origin'] . ' ' . $to . ' ' . $flag . ';';
-				}
-			}
+			$lines[] = self::export_line( $r, $format );
 		}
 		return array(
 			'filename' => 'htaccess' === $format ? 'seo-suite-redirects.htaccess' : 'seo-suite-redirects.nginx.conf',
 			'content'  => '# SEO Suite redirects (' . gmdate( 'c' ) . ")\n" . implode( "\n", $lines ) . "\n",
 		);
+	}
+
+	/**
+	 * One rule for a server configuration. A rule the server cannot express becomes a comment, never another rule.
+	 *
+	 * @param string $server htaccess or nginx.
+	 */
+	public static function export_line( array $r, $server ) {
+		$clean = static function ( $s ) {
+			return preg_replace( '/[\x00-\x1f\x7f]+/', '', (string) $s );
+		};
+		$quote = static function ( $s ) {
+			return '"' . str_replace( array( '\\', '"' ), array( '\\\\', '\\"' ), $s ) . '"';
+		};
+		$type   = (int) $r['type'];
+		$plain  = 'regex' !== $r['format'];
+		$gone   = in_array( $type, array( 410, 451 ), true );
+		$apache = 'htaccess' === $server;
+		$origin = $clean( $r['origin'] );
+		$to     = $clean( $r['target'] );
+		$base   = rtrim( (string) wp_parse_url( home_url(), PHP_URL_PATH ), '/' );
+		$skip   = '# ' . $type . ' ' . $origin . ( $gone ? '' : ' ' . $to ) . ' - ';
+
+		if ( ! preg_match( '#^(?:https?:)?//#i', $to ) ) {
+			$to = home_url( '/' . ltrim( $to, '/' ) );
+		}
+		if ( $plain ) {
+			if ( false !== strpos( $origin, '?' ) ) {
+				return $skip . 'not exported: addresses with a query string stay with the plugin';
+			}
+			$origin = $base . $origin;
+		} else {
+			if ( '' !== $base && '^' === substr( $origin, 0, 1 ) ) { // The plugin compares without the folder of the site, the server with it.
+				if ( false !== strpos( $origin, '|' ) ) {
+					return $skip . 'not exported: add the folder of the site to this expression by hand';
+				}
+				$origin = '^' . preg_quote( $base, '#' ) . substr( $origin, 1 );
+			}
+			$to = preg_replace( '/\$\{(\d{1,2})\}|\\\\(\d{1,2})/', '\$$1$2', $to );
+		}
+
+		$exact = '^' . preg_quote( $origin, '#' ) . ( '/' === substr( $origin, -1 ) ? '$' : '/?$' );
+		if ( $apache ) {
+			// "Redirect" also takes everything below the address, so a target down there would loop.
+			$below = $plain && ( '/' === substr( $origin, -1 ) || 0 === strpos( strtolower( (string) wp_parse_url( $to, PHP_URL_PATH ) ), $origin . '/' ) );
+			$rule  = $plain && ! $below ? 'Redirect ' . $type . ' ' . $quote( $origin ) : 'RedirectMatch ' . $type . ' ' . $quote( '(?i)' . ( $plain ? $exact : $origin ) );
+			return $rule . ( $gone ? '' : ' ' . $quote( $to ) );
+		}
+		if ( ! $gone && preg_match( $plain ? '/\$/' : '/\$(?![1-9])/', $to ) ) {
+			return $skip . 'not exported: Nginx would read the $ as a variable';
+		}
+		// "rewrite" only knows 301 and 302.
+		return 'location ~* ' . $quote( $plain ? $exact : $origin ) . ' { return ' . $type . ( $gone ? '' : ' ' . $quote( $to ) ) . '; }';
 	}
 
 	/** @return array{created:int,skipped:int,errors:string[]} */

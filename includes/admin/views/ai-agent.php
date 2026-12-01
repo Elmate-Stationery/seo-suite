@@ -151,7 +151,7 @@ $badges = array( 'review' => array( $pending, __( 'waiting for review', 'seo-sui
 							<p class="seo-field__help"><?php esc_html_e( 'Set in wp-config.php (SEO_SUITE_GSC_KEY).', 'seo-suite' ); ?></p>
 						<?php else : ?>
 							<textarea class="seo-input seo-input--mono" rows="4" id="seo-ai-key-gsc" name="key_gsc" autocomplete="off" spellcheck="false" placeholder="<?php echo esc_attr( Secrets::has( 'gsc' ) ? Secrets::hint( 'gsc' ) . ' — ' . __( 'saved. Paste a new JSON file to replace.', 'seo-suite' ) : '{ "type": "service_account", ... }' ); ?>"></textarea>
-							<p class="seo-field__help"><?php esc_html_e( 'Create a service account in Google Cloud, enable the Search Console API, download its JSON key, then add its client_email as a Restricted user in Search Console. Read-only access is used. Stored encrypted.', 'seo-suite' ); ?></p>
+							<p class="seo-field__help"><?php esc_html_e( 'Create a service account in Google Cloud, enable the Search Console API, download its JSON key, then add its client_email as a user with Full permission in Search Console (Restricted is enough for search figures, but not for index checks). The plugin only reads. Stored encrypted.', 'seo-suite' ); ?></p>
 							<?php if ( Secrets::has( 'gsc' ) ) : ?>
 								<label class="seo-ai__clear"><input type="checkbox" name="clear_gsc" value="1"> <?php esc_html_e( 'Remove the saved service account', 'seo-suite' ); ?></label>
 							<?php endif; ?>

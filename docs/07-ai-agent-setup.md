@@ -76,12 +76,12 @@ Not sent: visitors' data, orders, users, passwords, API keys of others. Only use
 |---|---|
 | *Run the agent automatically in the background* off (default) | Only what you start by hand |
 | …on, mode **Review first** (default) | Suggestions are made in the background and all wait for you |
-| …on, mode **Auto-apply SEO fields** | Title, description, keyphrase, alt text, and social text if you switched that field on, are applied when the field is empty or still holds the agent's own text. Everything else waits |
+| …on, mode **Auto-apply SEO fields** | Title, description, keyphrase and alt text are applied when the field is empty or still holds the agent's own text. Everything else waits |
 | *Queue new content when it is published* (on) | Adds it to the queue, if the background is on |
 | *Scan the whole site regularly* (off) | A full pass at most once a week |
 | *Existing SEO text* | Only empty; also too short or too long (default); rewrite everything |
 
-Never automatic, in any mode: texts written by a person, page titles, excerpts, product descriptions, FAQs, categories, links, drafts, redirects, noindex, protected pages, and pages whose last change is still being measured.
+Never automatic, in any mode: texts written by a person, social texts (since 1.0.3), page titles, excerpts, product descriptions, FAQs, categories, links, drafts, redirects, noindex, protected pages, and pages whose last change is still being measured.
 
 ## 7.6 Cost control
 

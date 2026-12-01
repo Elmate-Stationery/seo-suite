@@ -63,7 +63,9 @@ So that you can tell which change worked, a page is left alone after a change:
 | Text added | 56 |
 | Rewritten or new page | 90 |
 
-Up to 21 days more are added while waiting for Google to fetch the page. With Search Console, pages are protected when they are in your top 10% by clicks (at least 30 in 90 days), or keep position 3.5 or better for two months. Cornerstone pages count as important. Pages can also be protected by hand, but there is no button for it yet; only the REST route `evidence/protect` ([12.5](12-developer-reference.md#125-rest-api)).
+Up to 21 days more are added while waiting for Google to fetch the page. With Search Console, pages are protected when they are in your top 10% by clicks (at least 30 in 90 days), or keep position 3.5 or better for two months. Cornerstone pages count as important. 
+
+**Protecting by hand** (administrators, since 1.0.3): in the editor, AI SEO Agent panel, **Protect this page**; or for many pages on the Content screen, "Protect: changes need a reason". It is saved at once, with your reason, and stays until a person removes it. Protection found in the results cannot be removed by hand; it ends by itself when the results change.
 
 Changing a protected page asks for a reason, which is kept.
 

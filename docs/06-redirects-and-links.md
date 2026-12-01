@@ -35,7 +35,12 @@
 
 ### Import and export
 
-CSV with columns `origin,target,type,format`; existing rules are skipped. Export as CSV, `.htaccess` or Nginx. Exported server rules are a starting point: check them before use, especially regex rules and types 307, 308 and 451, which Apache and Nginx express differently.
+CSV with columns `origin,target,type,format`; existing rules are skipped. Export as CSV, `.htaccess` or Nginx. Server rules keep the type of every redirect (since 1.0.3) and include the folder if WordPress is installed in one. Check them before use:
+
+- A rule the server cannot express (an address with a query string; for Nginx, a target with a stray `$`; in a folder, a regex that starts with `^` and contains `|`) is written as a comment that says so. The plugin still handles it.
+- Apache's `Redirect` also matches addresses below the old one and appends the rest. Where that would loop, an exact rule is written instead.
+- Put Nginx rules inside your `server` block and before other `location ~` rules.
+- Type 451 needs Apache 2.4.
 
 **Limits.** Old address at most 191 characters. A rule that leads to itself is ignored. Redirects run after WordPress has started; server rules are faster.
 

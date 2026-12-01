@@ -63,14 +63,14 @@
 
 ## 13.6 Known limits
 
-Documented so that you can judge them. They are open in 1.0.2.
+Documented so that you can judge them. They are open in 1.0.3.
 
 **Security and privacy, lower risk**
 
 - The link check treats an address as your own by host name only, so a link with another port on the same host could be requested.
 - Applying AI alt text does not check permission for that single image.
 - Keyphrase check, bulk editor and AI review list can show titles of other people's drafts or private posts to some lower roles.
-- Exported redirects are not cleaned of spreadsheet formulas and line breaks. Do not open exports of foreign data blindly.
+- Redirects exported as CSV are not cleaned of spreadsheet formulas. Do not open exports of foreign data blindly.
 - The short-lived Google access token (up to an hour) is stored unencrypted.
 - The 404 log is on by default and has no row limit; it is cleaned by age.
 
@@ -80,20 +80,14 @@ Documented so that you can judge them. They are open in 1.0.2.
 - Undoing a merge is incomplete if unpublishing failed.
 - A failed autocomplete request counts as "no results" for a day.
 - On a site in `/blog`, an address such as `/bloggers` is treated as a path of the site.
-- Protecting a page by hand is only possible through the REST API; no screen has a button for it.
+- Categories can be protected by hand on the Content screen only.
 - Editing a redirect can create a duplicate of another rule.
-- `.htaccess` export writes regex rules with 451 as 410. Nginx export writes 307 as 302 and 308 as 301. Both leave out a subfolder for plain rules.
-- Product schema names the organization as seller also when the site represents a person.
-- The setting "Redirect attachment pages to the file" goes to the parent page first, if that is published.
-- With automatic mode and the social field both on, social texts are applied too, although the mode's text names only four fields.
-- The help below the Search Console key says Restricted is enough; index checks need Full.
-- `readme.txt` mentions a local model; only the seven listed providers exist.
+- Exported server rules do not match in every detail what the plugin does: see [Redirects](06-redirects-and-links.md).
 
 **Multisite**
 
 - Uninstalling with data deletion can remove user SEO fields that other sites use.
 - Network deactivation clears scheduled jobs on one site only.
-- The network screen lists at most 200 sites.
 
 **Not tested:** real multisite networks, a site in a subfolder, and live requests to Google and the AI services. Those parts were checked in code and with stubs.
 

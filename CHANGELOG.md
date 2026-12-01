@@ -8,7 +8,33 @@ All versions of SEO Suite, newest first. The short version is in `readme.txt`; t
 - Dates are the **dates of the Git commits**, not proven release dates. Git begins with 0.8.0; older versions come from `readme.txt` only and have no date.
 - Versions not listed (for example 0.9.2, or 0.2 to 0.5) have no record; nothing was guessed. Versions without a commit of their own are named in the next one that has one.
 
-## 1.0.2 – not committed yet
+## 1.0.3 – not committed yet
+
+Eight corrections found while writing the documentation. Tests: 81, with 455 checks; three tests are new.
+
+### Added
+
+1. **Protect a page by hand.** *Before:* only through the REST API. *Now:* a button in the editor's AI panel and an action on the Content screen, for administrators. The list shows why a page is protected.
+
+### Changed
+
+2. **Social texts wait for approval.** *Before:* automatic mode also applied them when that field was on. *Now:* never without a person; the mode's text says so.
+3. **Attachment pages.** The setting is now called "Redirect attachment pages" and says where visitors go. What it does is the same.
+
+### Fixed
+
+4. **Redirect export.** *Before:* `.htaccess` turned regex 451 into 410; Nginx turned 307 into 302 and 308 into 301; a folder was left out. *Now:* types are kept and the folder is included. Nginx rules also match with a trailing slash and other upper or lower case, line breaks are removed, and rules the server cannot express become comments.
+5. **Seller in Product schema.** *Before:* always the organization. *Now:* the organization or person the site represents.
+6. **Help at the Search Console key.** Now says that index checks need Full permission.
+7. **readme.txt.** No longer mentions a local model.
+8. **Network overview.** *Before:* at most 200 sites. *Now:* all, 100 per page.
+
+### After updating
+
+- If you use exported server rules with 307, 308 or 451, or in a subfolder, export them again.
+- If you relied on social texts being applied by themselves: they are in the Review queue now.
+
+## 1.0.2 – 2026-12-01
 
 Sixteen fixes from a check of the whole plugin. Tests: 78, with 422 checks; five tests are new.
 

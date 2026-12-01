@@ -34,7 +34,7 @@ Prints one JSON-LD graph per page. The parts refer to each other, so search engi
 
 Order for a page type: value of the page, then of the content type, then of Schema framework. `None` as article type prints no article.
 
-The **WooCommerce** integration adds name, description (short description first), SKU, image, price and currency, stock, and the rating when there are reviews. It also sets `og:type` to `product` with price and availability, and keeps cart, checkout and account pages out of search and the sitemap.
+The **WooCommerce** integration adds name, description (short description first), SKU, image, price and currency, stock, and the rating when there are reviews. The seller is the organization or person from *Site representation*; if it is a person and none is chosen, no seller is printed. It also sets `og:type` to `product` with price and availability, and keeps cart, checkout and account pages out of search and the sitemap.
 
 Developers can change the graph with the filter `seo_suite_schema_graph`.
 

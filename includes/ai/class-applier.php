@@ -22,6 +22,11 @@ final class Applier {
 		return 0 === strpos( $key, 'post:' ) || 0 === strpos( $key, 'faq:' );
 	}
 
+	/** What automatic mode may write without a person: SEO title, description, keyphrase and image texts. Nothing else. */
+	public static function is_auto_key( $key ) {
+		return (bool) preg_match( '/^(meta:(title|metadesc|focuskw)|alt:\d+)$/', (string) $key );
+	}
+
 	/** Allowed write targets. */
 	private static function valid_key( $key, $type = 'post' ) {
 		if ( 'term' === $type ) {

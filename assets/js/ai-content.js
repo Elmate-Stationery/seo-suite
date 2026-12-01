@@ -51,6 +51,7 @@
 				if ( info.evidence ) { why.push( fmt( __( '%d impressions, position %s' ), info.evidence.impressions, info.evidence.position ) + ( info.evidence.why === 'ctr' ? ' ' + __( '(few clicks for this position)' ) : '' ) + '.' ); }
 				if ( info.missing ) { why.push( __( 'Missing:' ) + ' ' + info.missing.split( '' ).map( function ( l ) { return { t: __( 'SEO title' ), d: __( 'meta description' ), k: __( 'keyphrase' ) }[ l ] || l; } ).join( ', ' ) + '.' ); }
 				( i.claims || [] ).forEach( function ( c ) { why.push( c.where + ': ' + c.text + ' (“' + c.detail + '”).' ); } );
+				if ( i.protect >= 2 ) { why.push( ( i.protect === 3 ? __( 'Protected by a person:' ) : __( 'Protected because of its results:' ) ) + ' ' + i.guard + '.' ); }
 				if ( i.review ) { why.push( __( 'SEO suggestion in the queue.' ) ); }
 				if ( i.modes && i.modes.why && why.indexOf( i.modes.why ) === -1 ) { why.push( i.modes.why ); }
 				return [ cb, h( 'div', null, kit.link( i ), h( 'div', { 'class': 'seo-ai-old', text: i.kind } ) ), h( 'div', null, kit.pill( CLASS[ i[ 'class' ] ] || i[ 'class' ], i[ 'class' ] === 'ok' ), h( 'div', { 'class': 'seo-ai-old', text: i['class'] === 'unknown' ? __( 'Words: No data' ) : fmt( '%d words', i.words ) } ) ), i.next ? h( 'span', { title: i.next.why }, h( 'strong', { text: i.next.label } ), i.next.why ? h( 'div', { 'class': 'seo-ai-old', text: i.next.why } ) : null ) : '', why.join( ' ' ), acts ];
@@ -63,8 +64,8 @@
 	}
 	function bulk( load, msg ) {
 		var said = h( 'strong', { role: 'status' } );
-		var act = kit.select( [ [ '', __( 'Choose an action' ) ], [ 'seo', __( 'Suggest SEO title, description and keyphrase (goes to review)' ) ], [ 'exclude', __( 'Leave out of this list' ) ], [ 'include', __( 'Put back into this list' ) ], [ 'noindex', __( 'Hide from search engines (noindex)' ) ], [ 'merge', __( 'Merge: redirect to another page' ) ], [ 'trash', __( 'Move to trash' ) ] ], '' );
-		var reason = input( '', { placeholder: __( 'Reason (for protected pages)' ), 'aria-label': __( 'Reason (for protected pages)' ) } ), target = h( 'span' ), tid = 0;
+		var act = kit.select( [ [ '', __( 'Choose an action' ) ], [ 'seo', __( 'Suggest SEO title, description and keyphrase (goes to review)' ) ], [ 'exclude', __( 'Leave out of this list' ) ], [ 'include', __( 'Put back into this list' ) ] ].concat( ui.cfg.manage ? [ [ 'protect', __( 'Protect: changes need a reason' ) ], [ 'unprotect', __( 'Remove the protection set by a person' ) ] ] : [], [ [ 'noindex', __( 'Hide from search engines (noindex)' ) ], [ 'merge', __( 'Merge: redirect to another page' ) ], [ 'trash', __( 'Move to trash' ) ] ] ), '' );
+		var reason = input( '', { placeholder: __( 'Reason (why protected, or why change it anyway)' ), 'aria-label': __( 'Reason (why protected, or why change it anyway)' ) } ), target = h( 'span' ), tid = 0;
 		act.addEventListener( 'change', function () {
 			target.textContent = '';
 			tid = 0;

@@ -34,12 +34,18 @@ final class Graph {
 	}
 
 	/** @id of the entity that publishes the site. */
-	private static function publisher_id() {
+	public static function publisher_id() {
 		$rep = Options::section( 'site_representation' );
 		if ( 'person' === $rep['company_or_person'] && $rep['person_user_id'] ) {
 			return self::person_id( $rep['person_user_id'] );
 		}
 		return self::organization_id();
+	}
+
+	/** The entity that sells the products, or null when the site represents a person who is not chosen yet. */
+	public static function seller() {
+		$rep = Options::section( 'site_representation' );
+		return 'person' === $rep['company_or_person'] && ! $rep['person_user_id'] ? null : array( '@id' => self::publisher_id() );
 	}
 
 	/** @return array[] */

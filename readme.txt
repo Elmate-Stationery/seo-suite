@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -19,7 +19,7 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * Importers for Yoast SEO, Rank Math, All in One SEO and SEOPress
 * Blocks: FAQ, How-to, Breadcrumbs, Siblings, Subpages
 * Setup wizard, task list, alert center, dashboard widget, admin bar menu, multisite overview
-* AI agent (Claude, ChatGPT, Gemini, or any compatible service such as DeepSeek, Mistral, Grok, OpenRouter or a local model): SEO titles, descriptions, keyphrases, social text, alt text, excerpts, product descriptions and FAQs, with review, approval and revert
+* AI agent (Claude, ChatGPT, Gemini, DeepSeek, Mistral, Grok or OpenRouter): SEO titles, descriptions, keyphrases, social text, alt text, excerpts, product descriptions and FAQs, with review, approval and revert
 * Google Search Console: clicks, impressions, click-through rate and position per page, with insights for near-page-one, low click-through, declining and competing pages
 * Keyword ideas from real autocomplete queries and competitor page analysis. No invented search volume, difficulty or rankings
 * Competitors: watched pages, confirmed product changes and opportunities, from your own crawl
@@ -28,6 +28,12 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 1.0.3 =
+* New: protect a page by hand, in the editor and on the Content screen.
+* Automatic mode no longer applies social texts; they wait for approval.
+* Redirect export to .htaccess and Nginx keeps every type (307, 308, 451) and the folder of the site. Rules a server cannot express become comments.
+* Product schema names the person or organization the site represents as seller. The network overview lists all sites. Clearer texts for attachment pages and the Search Console key.
 
 = 1.0.2 =
 * Security: titles are escaped in the page title; text of pages with a password no longer appears in descriptions, schema, social tags or llms.txt; the headless endpoint shows only what any visitor may open; a regex redirect can no longer be led to another site.

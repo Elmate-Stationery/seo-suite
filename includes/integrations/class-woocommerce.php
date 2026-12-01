@@ -84,6 +84,7 @@ final class Woocommerce {
 			'mainEntityOfPage' => array( '@id' => $url . '#webpage' ),
 		);
 		if ( '' !== (string) $p->get_price() ) {
+			$seller          = \SEO_Suite\Schema\Graph::seller();
 			$piece['offers'] = array(
 				array(
 					'@type'         => 'Offer',
@@ -91,8 +92,7 @@ final class Woocommerce {
 					'priceCurrency' => get_woocommerce_currency(),
 					'availability'  => $p->is_in_stock() ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
 					'url'           => $url,
-					'seller'        => array( '@id' => trailingslashit( home_url() ) . '#organization' ),
-				),
+				) + ( $seller ? array( 'seller' => $seller ) : array() ),
 			);
 		}
 		if ( $p->get_review_count() > 0 ) {

@@ -469,8 +469,8 @@ final class Queue {
 		if ( 'review' !== $mode && 'post' === $type ) { // Categories always wait for a person.
 			$keys = array();
 			foreach ( $res['changes'] as $c ) {
-				// Page text is never published without a person, in any mode.
-				if ( Applier::is_content_key( $c['key'] ) || ( 'empty_only' === Settings::get( 'overwrite' ) && '' !== $c['old'] ) ) {
+				// Page text and social text are never published without a person, in any mode.
+				if ( ! Applier::is_auto_key( $c['key'] ) || ( 'empty_only' === Settings::get( 'overwrite' ) && '' !== $c['old'] ) ) {
 					continue;
 				}
 				if ( in_array( Ownership::state( $c['key'], $post_id, $c['old'] ), array( 'empty', 'ai' ), true ) ) {

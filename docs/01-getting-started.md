@@ -115,7 +115,7 @@ To give someone a role, use **Users › Edit user › Role**.
 
 - Network-activate the plugin, or activate it per site. Every site has its own tables, settings and API keys.
 - New sites are set up by themselves when the plugin is network-active.
-- **Network Admin › SEO Suite** lists the version per site and has a button "Create or repair tables on all sites".
+- **Network Admin › SEO Suite** lists the version per site, 100 sites per page, and has a button "Create or repair tables on all sites".
 
 Known limits on multisite are listed in [Troubleshooting](13-troubleshooting.md#136-known-limits).
 

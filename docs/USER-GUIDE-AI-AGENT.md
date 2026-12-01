@@ -50,6 +50,8 @@ Try five pages before you start anything bigger.
 
 Strong pages are protected, because a change can only hurt. After a change, a page waits some weeks so you can see whether it helped. You can go on anyway with a reason; better wait.
 
+Is a page important to you? An administrator can press **Protect this page** in the AI panel of the editor and write why. **Remove protection** undoes it.
+
 ## The screens
 
 | Screen | Open it when you want to… |

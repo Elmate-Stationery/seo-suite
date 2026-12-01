@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) · Previous: [Competitors and content](10-competitors-and-content.md) · Next: [Developer reference](12-developer-reference.md) · Plain guide: [User guide: Settings](USER-GUIDE-SETTINGS.md)
 
-Every setting with its default in version 1.0.2, taken from the plugin code. Press **Save changes** after editing. Variables for templates are listed in [Search appearance](02-search-appearance.md).
+Every setting with its default in version 1.0.3, taken from the plugin code. Press **Save changes** after editing. Variables for templates are listed in [Search appearance](02-search-appearance.md).
 
 ## 11.1 SEO Suite › Settings
 
@@ -121,7 +121,7 @@ Attachment pages rarely have useful content of their own.
 
 | Setting | Default | Effect |
 |---|---|---|
-| Redirect attachment pages to the file | On | Sends attachment pages to their parent page when it is published, otherwise to the file. |
+| Redirect attachment pages | On | Sends attachment pages to their parent page when it is published, otherwise to the file. |
 
 ### Author archives
 
@@ -363,7 +363,7 @@ Choose an AI provider. Keys are stored encrypted and are never included in setti
 | Cheaper model for simple fields | (empty) | A model of the selected provider for requests that only ask for alt text, social text or an excerpt, for example claude-haiku-5-5. Empty = the normal model. |
 | Send background pages as a batch (Claude only) | Off | Half the price. Pages found by the site scan or sent together are answered within 24 hours instead of at once. Needs the background agent. |
 | Run the agent automatically in the background | Off | Uses WP-Cron to work through the queue every few minutes. Off = only manual runs. |
-| What happens with the AI results | Review first (recommended) | Review: you approve everything. Auto: SEO titles, descriptions, keyphrases and image alt text are applied by themselves when the field is empty or was written by the agent. Text written by a person, page titles, excerpts, product descriptions and FAQs always wait for your approval. You can always revert. |
+| What happens with the AI results | Review first (recommended) | Review: you approve everything. Auto: SEO titles, descriptions, keyphrases and image alt text are applied by themselves when the field is empty or was written by the agent. Text written by a person, social texts, page titles, excerpts, product descriptions and FAQs always wait for your approval. You can always revert. |
 | Queue new content when it is published | On | Only works while the background agent is on. |
 | Scan the whole site regularly for weak SEO | Off | Finds existing content that needs work and adds it to the queue (a full pass at most once a week). |
 | Pages per background run | 3 | More is faster and heavier. Allowed: 1–10. |
@@ -381,7 +381,7 @@ Choose an AI provider. Keys are stored encrypted and are never included in setti
 | SEO title | On | May be suggested. |
 | Meta description | On | May be suggested. |
 | Focus keyphrase | On | May be suggested. |
-| Social title and description (Open Graph) | Off | May be suggested. Counts as an SEO field in automatic mode, although the mode text does not name it. |
+| Social title and description (Open Graph) | Off | May be suggested. Always waits for approval, also in automatic mode. |
 | Image alt text (featured, gallery and in-content images) | On | May be suggested. |
 | Page / product title (H1) | Off | Changes what visitors see. Keep this on review. |
 | Excerpt / product short description | Off | May be suggested; always reviewed. |

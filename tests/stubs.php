@@ -302,6 +302,7 @@ define( 'SEO_SUITE_VERSION', 'test' );
 namespace SEO_Suite {
 	final class Options {
 		public static function post_types() { return array( 'post', 'page', 'product' ); }
+		public static function section( $s ) { return get_option( 'test_' . $s, array() ); }
 	}
 }
 namespace SEO_Suite\Indexables {
@@ -325,6 +326,9 @@ namespace SEO_Suite\AI {
 }
 namespace {
 	function wp_html_split( $s ) { return preg_split( '/(<!--.*?-->|<[^>]*>)/s', $s, -1, PREG_SPLIT_DELIM_CAPTURE ); }
+	if ( ! function_exists( 'trailingslashit' ) ) {
+		function trailingslashit( $s ) { return rtrim( $s, '/' ) . '/'; }
+	}
 	if ( ! function_exists( 'home_url' ) ) {
 		function home_url( $p = '' ) { return 'https://example.test' . $p; }
 	}

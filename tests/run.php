@@ -960,6 +960,49 @@ $tests['ai search: only one answer or the whole service'] = static function () u
 	T::same( false, $is( 'seo_suite_ai_limit', 429 ), 'budget' );
 	T::same( false, $is( 'seo_suite_ai_http', 500 ), 'service' );
 };
+/* 1.0.3 */
+
+$tests['redirect export keeps the type'] = static function () {
+	$x = static function ( $o, $t, $type, $f, $s ) {
+		return Redirects::export_line( array( 'origin' => $o, 'target' => $t, 'type' => (string) $type, 'format' => $f ), $s );
+	};
+	T::same( 'Redirect 308 "/old" "https://example.test/new/"', $x( '/old', '/new/', 308, 'plain', 'htaccess' ), 'htaccess plain' );
+	T::same( 'Redirect 301 "/old" "https://shop.test/a"', $x( '/old', 'https://shop.test/a', 301, 'plain', 'htaccess' ), 'other site' );
+	T::same( 'Redirect 410 "/old"', $x( '/old', '', 410, 'plain', 'htaccess' ), 'gone' );
+	T::same( 'RedirectMatch 451 "(?i)^/secret"', $x( '^/secret', '', 451, 'regex', 'htaccess' ), '451 stays 451' );
+	T::same( 'RedirectMatch 301 "(?i)^/$" "https://example.test/start/"', $x( '/', '/start/', 301, 'plain', 'htaccess' ), 'the root is not a prefix' );
+	T::same( 'RedirectMatch 301 "(?i)^/shop/?$" "https://example.test/shop/all/"', $x( '/shop', '/shop/all/', 301, 'plain', 'htaccess' ), 'a target below the address does not loop' );
+	T::same( 'RedirectMatch 302 "(?i)^/a/(\\\\d+)" "https://example.test/b/$1"', $x( '^/a/(\d+)', '/b/\1', 302, 'regex', 'htaccess' ), 'captures' );
+	T::same( 'RedirectMatch 302 "(?i)^/a/(.*)" "https://example.test/b/$1"', $x( '^/a/(.*)', '/b/$' . '{1}', 302, 'regex', 'htaccess' ), 'captures in braces' );
+	foreach ( array( 301, 302, 307, 308 ) as $type ) {
+		T::same( 'location ~* "^/old/?$" { return ' . $type . ' "https://example.test/new/"; }', $x( '/old', '/new/', $type, 'plain', 'nginx' ), 'nginx ' . $type );
+	}
+	T::same( 'location ~* "^/secret" { return 451; }', $x( '^/secret', '', 451, 'regex', 'nginx' ), 'nginx 451' );
+	T::same( '#', $x( '/old?a=1', '/new/', 301, 'plain', 'nginx' )[0], 'query strings become a comment' );
+	T::same( '#', $x( '/old', '/new/?p=$x', 301, 'plain', 'nginx' )[0], 'variables become a comment' );
+	T::same( false, strpos( $x( "/old\nDeny from all", '/new/', 301, 'plain', 'htaccess' ), "\n" ), 'one line per rule' );
+};
+
+$tests['automatic mode never writes social or page text'] = static function () {
+	foreach ( array( 'meta:title', 'meta:metadesc', 'meta:focuskw', 'alt:12' ) as $k ) {
+		T::same( true, Applier::is_auto_key( $k ), $k );
+	}
+	foreach ( array( 'meta:og_title', 'meta:og_desc', 'post:post_title', 'post:post_content', 'faq:append', 'link:1', 'meta:noindex' ) as $k ) {
+		T::same( false, Applier::is_auto_key( $k ), $k );
+	}
+};
+
+$tests['the seller is who the site represents'] = static function () {
+	$set = static function ( $who, $user ) {
+		update_option( 'test_site_representation', array( 'company_or_person' => $who, 'person_user_id' => $user ) );
+	};
+	$set( 'company', 0 );
+	T::same( array( '@id' => 'https://example.test/#organization' ), SEO_Suite\Schema\Graph::seller(), 'organization' );
+	$set( 'person', 7 );
+	T::same( array( '@id' => SEO_Suite\Schema\Graph::person_id( 7 ) ), SEO_Suite\Schema\Graph::seller(), 'person' );
+	$set( 'person', 0 );
+	T::same( null, SEO_Suite\Schema\Graph::seller(), 'nobody chosen' );
+};
 
 foreach ( $tests as $name => $test ) {
 	T::$name = $name;

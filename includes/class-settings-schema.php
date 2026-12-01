@@ -185,7 +185,7 @@ final class Settings_Schema {
 				'title'  => __( 'Media pages', 'seo-suite' ),
 				'desc'   => __( 'Attachment pages rarely have useful content of their own.', 'seo-suite' ),
 				'fields' => array(
-					$f( 'disable_attachment', 'toggle', __( 'Redirect attachment pages to the file', 'seo-suite' ), __( 'Recommended. Avoids thin pages in search results.', 'seo-suite' ) ),
+					$f( 'disable_attachment', 'toggle', __( 'Redirect attachment pages', 'seo-suite' ), __( 'Recommended. Avoids thin pages in search results. Visitors go to the page the file belongs to when it is published, otherwise to the file.', 'seo-suite' ) ),
 				),
 			),
 			'author_archives'     => array(

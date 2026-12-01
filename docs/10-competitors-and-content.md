@@ -71,7 +71,7 @@ A figure is not asked again for 30 days. It is always shown apart from observed 
 
 **Set up.** *Settings › Content*: below how many words a post (300), page (150), product (80) or category (50) counts as short. This only sorts the list; length alone does not make a page good.
 
-**Actions:** suggest SEO fields, leave out, hide (noindex), merge with a redirect, move to trash, write a text. Merge and trash work on one page at a time; protected pages ask for a reason. Pages with a function (shop, posts page, privacy) cannot be removed here.
+**Actions:** suggest SEO fields, leave out, protect or remove that protection (administrators), hide (noindex), merge with a redirect, move to trash, write a text. Merge and trash work on one page at a time; protected pages ask for a reason. Pages with a function (shop, posts page, privacy) cannot be removed here.
 
 ## 10.5 Keyword briefs and sets
 
