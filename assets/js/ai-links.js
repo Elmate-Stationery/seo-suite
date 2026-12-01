@@ -20,7 +20,7 @@
 			out.appendChild( h( 'div', { 'class': 'seo-ai-row' },
 				kit.select( [ [ 'new', __( 'To decide' ) ], [ 'applied', __( 'Done' ) ], [ 'rejected', __( 'Rejected' ) ], [ 'reverted', __( 'Taken back' ) ] ], sstate.status, function ( v ) { sstate.status = v; sstate.page = 1; load(); } ),
 				ui.cfg.manage && sstate.status === 'new' ? kit.action( __( 'Look for links now' ), 'links/suggest', {}, function ( r ) { load().then( function () { setStatus( msg, fmt( __( '%d new' ), r.found ), 'ok' ); } ); }, msg ) : null ) );
-			if ( ! d.items.length ) { out.appendChild( note( sstate.status === 'new' ? __( 'No open suggestions. New ones are looked for once a day.' ) : __( 'Nothing here.' ) ) ); return; }
+			if ( ! d.items.length ) { out.appendChild( note( sstate.status === 'new' ? __( 'No open suggestions. New ones are looked for once a day.' ) : __( 'Nothing with this status.' ), 'empty' ) ); return; }
 			out.appendChild( grid( [ __( 'On this page' ), __( 'Text' ), __( 'Link to' ), __( 'Why' ), '' ], d.items.map( function ( i ) {
 				var text = i.kind === 'new'
 					? h( 'span', null, '…' + ( i.context[ 0 ] || '' ), h( 'mark', { text: i.anchor } ), ( i.context[ 1 ] || '' ) + '…' )
@@ -55,7 +55,7 @@
 			out.appendChild( h( 'div', { 'class': 'seo-ai-row' },
 				kit.select( [ [ '', __( 'All problems' ) ] ].concat( Object.keys( STATE ).map( function ( k ) { return [ k, STATE[ k ] ]; } ) ), pstate.state, function ( v ) { pstate.state = v; pstate.page = 1; load(); } ),
 				ui.cfg.manage ? kit.action( __( 'Check now' ), 'links/check', {}, load, msg ) : null ) );
-			if ( ! d.items.length ) { out.appendChild( note( __( 'No problems known. Links that were not checked yet are not counted.' ) ) ); return; }
+			if ( ! d.items.length ) { out.appendChild( note( __( 'No problems known. Links that were not checked yet are not counted.' ), 'empty' ) ); return; }
 			out.appendChild( grid( [ __( 'On this page' ), __( 'Link' ), __( 'Problem' ), '' ], d.items.map( function ( i ) {
 				var acts = h( 'div', { 'class': 'seo-ai-row' } );
 				if ( i.fix ) {
@@ -74,7 +74,7 @@
 
 	function orphans( body ) {
 		kit.panel( body, __( 'Pages no text links to' ), __( 'Links in texts, categories and page builders count, also links in menus. Category lists and archives are named: visitors find the page there, but such a list says little about it.' ), 'links/orphans', { page: 1 }, function ( out, d ) {
-			if ( ! d.items.length ) { out.appendChild( note( __( 'Every indexable page has at least one link.' ) ) ); return; }
+			if ( ! d.items.length ) { out.appendChild( note( __( 'Every indexable page has at least one link.' ), 'empty' ) ); return; }
 			out.appendChild( h( 'p', { text: fmt( __( '%d pages' ), d.total ) } ) );
 			out.appendChild( grid( [ __( 'Page' ), __( 'Type' ), __( 'Listed in' ) ], d.items.map( function ( i ) { return [ kit.link( i ), i.kind, i.lists.concat( i.archive ? [ i.archive ] : [] ).join( ', ' ) || __( 'Nothing' ) ]; } ) ) );
 		} );
@@ -87,7 +87,7 @@
 	api( 'links/summary' ).then( function ( s ) {
 		if ( ! s.enabled ) { top.appendChild( note( __( 'The text link counter is switched off in the settings, so links are not read.' ) ) ); return; }
 		top.appendChild( h( 'p', { text: fmt( __( '%d internal links. Leading nowhere: %d. Old addresses: %d. To hidden pages: %d. Pages without a link: %d. Not checked yet: %d.' ), s.counts.total, s.counts.broken + s.counts.gone, s.counts.redirect, s.counts.noindex, s.orphans, s.counts.waiting ) } ) );
-		if ( s.reading ) { top.appendChild( note( __( 'Links are still being read in the background. Numbers are not complete yet.' ) ) ); }
-	} ).catch( function ( e ) { top.appendChild( note( e.message ) ); } );
+		if ( s.reading ) { top.appendChild( note( __( 'Links are still being read in the background. Numbers are not complete yet.' ), 'info' ) ); }
+	} ).catch( function ( e ) { top.appendChild( note( e.message, 'error' ) ); } );
 	kit.tabs( root, [ [ 'suggestions', __( 'Suggestions' ), suggestions ], [ 'problems', __( 'Problems' ), problems ], [ 'orphans', __( 'Without links' ), orphans ] ] );
 }() );

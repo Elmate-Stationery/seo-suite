@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -28,6 +28,9 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 1.0.1 =
+* AI Agent: new design of its screens. Suggestions show the search result now and as suggested, grouped menu, clearer dashboard, settings by section, and better use on phones and with a keyboard. Nothing else changed.
 
 = 1.0.0 =
 * Editor: three title and description options with a Google preview and checks, "Fix with AI" beside failed checks, and a chat that proposes marked changes to accept or ignore. Nothing is saved without you.

@@ -52,7 +52,7 @@
 			var kind = kit.select( KINDS, 'goal' ), body = h( 'input', { type: 'text', 'class': 'seo-input', maxlength: 400, 'aria-label': __( 'Note' ) } );
 			out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, kind, body, kit.action( __( 'Add' ), 'memory', function () { return { kind: kind.value, body: body.value }; }, load, msg, 'seo-button--primary' ),
 				ui.cfg.configured ? kit.action( __( 'Suggest from my reviews' ), 'memory/suggest', {}, function ( r ) { load().then( function () { statusEl( msg, fmt( __( '%d suggested' ), r.added ), 'ok' ); } ); }, msg ) : null ) );
-			if ( ! d.items.length ) { out.appendChild( note( __( 'No notes yet.' ) ) ); return; }
+			if ( ! d.items.length ) { out.appendChild( note( __( 'No notes yet. Write the first one above, for example a goal for this year or a word that must not be used.' ), 'empty' ) ); return; }
 			out.appendChild( grid( [ __( 'Kind' ), __( 'Note' ), __( 'State' ), '' ], d.items.map( function ( n ) {
 				var act = h( 'div', { 'class': 'seo-ai-row' } );
 				if ( n.status !== 'active' ) { act.appendChild( kit.action( __( 'Approve' ), 'memory/' + n.id, { status: 'active' }, load, msg ) ); }
@@ -71,8 +71,8 @@
 
 	function learning( el ) {
 		kit.panel( el, __( 'What reviewers decided' ), __( 'Your edits and rejections are shown to the AI as examples, so later suggestions fit better.' ), 'learning', {}, function ( out, d, load, msg ) {
-			if ( ! d.on ) { out.appendChild( note( __( 'Learning is off in the settings.' ) ) ); }
-			if ( ! d.stats.rows.length ) { out.appendChild( note( __( 'No reviews yet.' ) ) ); return; }
+			if ( ! d.on ) { out.appendChild( note( __( 'Learning is off in the settings.' ), 'info' ) ); }
+			if ( ! d.stats.rows.length ) { out.appendChild( note( __( 'No reviews yet. They are counted as soon as you apply, edit or reject suggestions in the review queue.' ), 'empty' ) ); return; }
 			out.appendChild( h( 'p', { 'class': 'seo-card__desc', text: fmt( __( 'The last %d days. A share is shown from %d reviews on.' ), d.stats.days, d.stats.min ) } ) );
 			out.appendChild( grid( [ __( 'Kind' ), __( 'Field' ), __( 'Approved as is' ), __( 'Edited' ), __( 'Rejected' ), __( 'Taken back later' ), __( 'Approved as is, share' ) ], d.stats.rows.map( function ( r ) { return [ r.kind, r.field, r.approved, r.edited, r.rejected, r.reverted, r.rate === null ? __( 'No data' ) : Math.round( r.rate * 100 ) + '%' ]; } ) ) );
 			if ( d.recent.length ) {
@@ -98,7 +98,7 @@
 			out.appendChild( h( 'p', { 'class': 'seo-card__desc', text: d.weekly ? __( 'Up to 10 questions are checked once a week.' ) : __( 'Weekly checks are off; they can be turned on in the settings.' ) } ) );
 			var q = h( 'input', { type: 'text', 'class': 'seo-input', maxlength: 250, 'aria-label': __( 'Question' ) } );
 			out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, q, kit.action( __( 'Add question' ), 'visibility/questions', function () { return { question: q.value }; }, load, msg, 'seo-button--primary' ) ) );
-			if ( ! d.questions.length ) { out.appendChild( note( __( 'No questions yet.' ) ) ); return; }
+			if ( ! d.questions.length ) { out.appendChild( note( __( 'No questions yet. Add one that your customers ask, then check whether AI answers name your site.' ), 'empty' ) ); return; }
 			out.appendChild( grid( [ __( 'Question' ), __( 'Latest sample' ), __( 'Earlier' ), '' ], d.questions.map( function ( x ) {
 				var c = x.checks[ 0 ], cell = __( 'Not checked yet' );
 				if ( c ) {

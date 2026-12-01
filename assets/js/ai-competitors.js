@@ -56,8 +56,8 @@
 			var msg = kit.msgEl();
 			el.appendChild( h( 'h3', { 'class': 'seo-ai__h3' }, c.name + ' · ', ext( c.home ) ) );
 			el.appendChild( h( 'p', { text: fmt( 'Status: %s. Last look for pages: %s, next: %s.', HEALTH[ c.health ] || c.health, c.last_run || '-', c.next_run || '-' ) + ( c.why ? ' ' + __( 'Last problem:' ) + ' ' + c.why : '' ) } ) );
-			if ( c.wait ) { el.appendChild( note( fmt( 'Waiting until %s UTC before the next request.', c.wait ) ) ); }
-			if ( ! c.baseline ) { el.appendChild( note( __( 'The first look is not finished. Changes are reported only after it.' ) ) ); }
+			if ( c.wait ) { el.appendChild( note( fmt( 'Waiting until %s UTC before the next request.', c.wait ), 'info' ) ); }
+			if ( ! c.baseline ) { el.appendChild( note( __( 'The first look is not finished. Changes are reported only after it.' ), 'info' ) ); }
 			if ( c.cut ) { el.appendChild( note( fmt( '%d addresses were left out because of the page limit.', c.cut ) ) ); }
 			el.appendChild( h( 'p', { text: fmt( 'Last 7 days: %d requests, %d answered normally, %d ms on average.', c.crawl.requests, c.crawl.ok, c.crawl.ms ) } ) );
 			el.appendChild( h( 'p', { text: __( 'Pages found: ' ) + Object.keys( c.states ).map( function ( k ) { return ( STATES[ k ] || k ) + ' ' + c.states[ k ]; } ).join( ', ' ) } ) );
@@ -87,7 +87,7 @@
 	function competitors( el ) {
 		var b = h( 'div', { 'class': 'seo-card', hidden: true } );
 		kit.panel( el, __( 'Competitors' ), __( 'Public pages are read slowly, following robots.txt, without AI. Check that reading a site is allowed by its terms. A change is reported only after a second look confirms it.' ), 'competitors', {}, function ( out, d, load, msg ) {
-			if ( ! d.items.length ) { out.appendChild( note( __( 'No competitors yet. Add the first one below.' ) ) ); }
+			if ( ! d.items.length ) { out.appendChild( note( __( 'No competitors yet. Add the first one below.' ), 'empty' ) ); }
 			else {
 				out.appendChild( grid( [ __( 'Competitor' ), __( 'Priority' ), __( 'Status' ), __( 'Pages read' ), __( 'Waiting' ), __( 'Products' ), __( 'Changes, 7 days' ), '' ], d.items.map( function ( c ) {
 					return [ h( 'span', null, c.name, h( 'br' ), ext( c.home ) ), ( PRIO.filter( function ( p ) { return p[ 0 ] === String( c.priority ); } )[ 0 ] || [ '', '' ] )[ 1 ], ( c.status === 'active' ? '' : c.status + ' · ' ) + ( HEALTH[ c.health ] || c.health ), c.pages, c.waiting, c.products, c.changes,
@@ -112,7 +112,7 @@
 	function withComp( el, fn ) {
 		api( 'competitors' ).then( function ( d ) {
 			known = d.items;
-			if ( ! known.length ) { el.appendChild( note( __( 'Add a competitor first.' ) ) ); return; }
+			if ( ! known.length ) { el.appendChild( note( __( 'Add a competitor first.' ), 'empty' ) ); return; }
 			fn( String( known[ 0 ].id ) );
 		} ).catch( function ( e ) { el.appendChild( note( e.message, 'error' ) ); } );
 	}
@@ -152,7 +152,7 @@
 			out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, pick( st, load, true ),
 				kit.select( [ [ '', __( 'All kinds' ) ] ].concat( [ 'new_page', 'new_product', 'new_category', 'deleted', 'moved', 'content', 'title', 'h1', 'meta', 'canonical', 'noindex', 'schema', 'price', 'promo_end', 'stock' ].map( function ( k ) { return [ k, k.replace( /_/g, ' ' ) ]; } ) ), st.kind, function ( v ) { st.kind = v; st.page = 1; load(); } ),
 				kit.select( [ [ '', __( 'All levels' ) ], [ '2', __( 'Medium and up' ) ], [ '3', __( 'High and up' ) ], [ '4', __( 'Critical' ) ] ], st.severity, function ( v ) { st.severity = v; st.page = 1; load(); } ) ) );
-			if ( ! d.items.length ) { out.appendChild( note( __( 'No changes recorded.' ) ) ); return; }
+			if ( ! d.items.length ) { out.appendChild( note( __( 'No changes recorded. Pages are compared each time they are read again.' ), 'empty' ) ); return; }
 			out.appendChild( grid( [ __( 'When (UTC)' ), __( 'Level' ), __( 'Change' ), __( 'Page' ) ], d.items.map( changeRow ) ) );
 		} );
 	}
@@ -171,7 +171,7 @@
 						kit.select( [ [ '', __( 'All states' ) ] ].concat( Object.keys( STATES ).map( function ( k ) { return [ k, STATES[ k ] ]; } ) ), st.state, function ( v ) { st.state = v; st.page = 1; load(); } ),
 						kit.select( [ [ '', __( 'All kinds' ) ], [ 'home', 'home' ], [ 'category', 'category' ], [ 'product', 'product' ], [ 'post', 'post' ], [ 'page', 'page' ] ], st.kind, function ( v ) { st.kind = v; st.page = 1; load(); } ),
 						s, btn( __( 'Search' ), '', function () { st.s = s.value; st.page = 1; load(); } ) ) );
-					if ( ! d.items.length ) { out.appendChild( note( __( 'Nothing here.' ) ) ); return; }
+					if ( ! d.items.length ) { out.appendChild( note( __( 'Nothing with these filters.' ), 'empty' ) ); return; }
 					out.appendChild( grid( [ __( 'Page' ), __( 'Kind' ), __( 'State' ), __( 'Words' ), __( 'First seen' ), __( 'Changed' ), '' ], d.items.map( function ( p ) {
 						return [ ext( p.url, p.title || p.url ), p.kind, ( STATES[ p.state ] || p.state ) + ( p.note ? ' · ' + p.note : '' ), Number( p.words ) || '-', day( p.first_seen ), day( p.changed_at ), h( 'span', null,
 							btn( __( 'History' ), '', function () { pageBox( b, p.id ); } ), ' ',
@@ -207,7 +207,7 @@
 				kit.panel( holder, __( 'Products' ), __( 'Prices as shown on the page to an anonymous visitor. A price counts only when two looks agree.' ), 'competitors/' + st.comp + '/products', st, function ( out, d, load, msg ) {
 					var s = input( st.s, { placeholder: __( 'Search' ) } );
 					out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, pick( st, mount ), kit.select( [ [ '', __( 'All' ) ], [ 'matched', __( 'Matched with ours' ) ], [ 'sale', __( 'On sale' ) ], [ 'dynamic', __( 'Changing prices' ) ], [ 'out', __( 'Out of stock' ) ], [ 'gone', __( 'Removed' ) ] ], st.show, function ( v ) { st.show = v; st.page = 1; load(); } ), s, btn( __( 'Search' ), '', function () { st.s = s.value; st.page = 1; load(); } ) ) );
-					if ( ! d.items.length ) { out.appendChild( note( __( 'No products found.' ) ) ); return; }
+					if ( ! d.items.length ) { out.appendChild( note( __( 'No products found with these filters.' ), 'empty' ) ); return; }
 					out.appendChild( grid( [ __( 'Product' ), __( 'Price' ), __( 'Stock' ), __( 'Our product' ), '' ], d.items.map( function ( p ) {
 						var own = input( p.own ? p.own.id : '', { type: 'number', min: 0, style: 'width:7em', 'aria-label': __( 'ID of our product' ) } );
 						return [ h( 'span', null, ext( p.url, p.name ), h( 'br' ), [ p.brand, p.sku, p.state === 'gone' ? __( 'removed' ) : '' ].filter( Boolean ).join( ' · ' ) ),
@@ -261,7 +261,7 @@
 				kit.select( [ [ '1', __( 'Not found on our site' ) ], [ '0', __( 'All' ) ] ], String( st.missing ), function ( v ) { st.missing = v; st.page = 1; load(); } ),
 				kit.select( [ [ '1', __( 'In titles, headings or addresses' ) ], [ '0', __( 'Anywhere' ) ] ], String( st.strong ), function ( v ) { st.strong = v; st.page = 1; load(); } ),
 				s, btn( __( 'Search' ), '', function () { st.s = s.value; st.page = 1; load(); } ) ) );
-			if ( ! d.items.length ) { out.appendChild( note( __( 'Nothing found.' ) ) ); return; }
+			if ( ! d.items.length ) { out.appendChild( note( __( 'Nothing found with these filters.' ), 'empty' ) ); return; }
 			Object.keys( d.services || {} ).forEach( function ( p ) { out.appendChild( kit.action( fmt( __( 'Get figures for this list from %s' ), d.services[ p ] ), 'keyword-data/fetch', { provider: p, phrases: d.items.map( function ( k ) { return k.term; } ) }, load, msg, '', fmt( __( 'Send %d phrases to the keyword service? It may charge for this.' ), d.items.length ) ) ); } );
 			out.appendChild( grid( [ __( 'Phrase' ), __( 'Competitors' ), __( 'Pages' ), __( 'Where' ), __( 'Inferred intent' ), __( 'Our site' ), __( 'Our Search Console' ), __( 'Keyword service' ), '' ], d.items.map( function ( k ) {
 				return [ k.term, k.competitors, k.pages, k.where.join( ', ' ), k.intent || '-', k.own ? h( 'span', null, k.own.edit ? h( 'a', { href: k.own.edit, text: k.own.title } ) : k.own.title, k.own.pages > 1 ? ' +' + ( k.own.pages - 1 ) : '', ' (' + k.own.where.join( ', ' ) + ')' ) : __( 'not found in our published pages' ), gsc( k.gsc ), figures( k.provider ),
@@ -284,7 +284,7 @@
 				kit.select( [ [ 'new', __( 'New' ) ], [ 'approved', __( 'Approved' ) ], [ 'done', __( 'Done' ) ], [ 'dismissed', __( 'Ignored' ) ] ], st.status, function ( v ) { st.status = v; st.page = 1; load(); } ),
 				kit.select( [ [ '', __( 'All kinds' ) ] ].concat( Object.keys( KIND ).map( function ( k ) { return [ k, KIND[ k ] + ( d.counts[ k ] ? ' (' + d.counts[ k ] + ')' : '' ) ]; } ) ), st.kind, function ( v ) { st.kind = v; st.page = 1; load(); } ),
 				kit.action( __( 'Compare again' ), 'opportunities/refresh', {}, load, msg ) ) );
-			if ( ! d.items.length ) { out.appendChild( note( __( 'Nothing here.' ) ) ); return; }
+			if ( ! d.items.length ) { out.appendChild( note( __( 'Nothing with these filters.' ), 'empty' ) ); return; }
 			d.items.forEach( function ( o ) {
 				var e = o.evidence || {}, acts = h( 'div', { 'class': 'seo-ai-actions' } ), lines = [];
 				if ( e.competitors ) { lines.push( fmt( '%d competitors, %d pages', e.competitors, e.pages ) ); }

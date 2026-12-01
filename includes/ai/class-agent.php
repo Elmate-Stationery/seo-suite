@@ -43,6 +43,7 @@ final class Agent {
 			return;
 		}
 		wp_enqueue_style( 'seo-suite-ai', SEO_SUITE_URL . 'assets/css/ai.css', array( 'seo-suite-admin' ), SEO_SUITE_VERSION );
+		wp_enqueue_style( 'seo-suite-ai-ui', SEO_SUITE_URL . 'assets/css/ai-ui.css', array( 'seo-suite-ai' ), SEO_SUITE_VERSION );
 		wp_enqueue_script( 'seo-suite-ai-agent', SEO_SUITE_URL . 'assets/js/ai-agent.js', array( 'seo-suite-admin', 'wp-i18n' ), SEO_SUITE_VERSION, true );
 		wp_set_script_translations( 'seo-suite-ai-agent', 'seo-suite' );
 		// phpcs:ignore WordPress.Security.NonceVerification

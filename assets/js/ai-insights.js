@@ -29,7 +29,7 @@
 		return h( 'span', { 'class': 'seo-form__status', role: 'status', 'aria-live': 'polite' } );
 	}
 	function pageSelect() {
-		var sel = h( 'select', { 'class': 'seo-input' }, h( 'option', { value: '0', text: __( '(choose a page)' ) } ) );
+		var sel = h( 'select', { 'class': 'seo-input', 'aria-label': __( 'Page' ) }, h( 'option', { value: '0', text: __( '(choose a page)' ) } ) );
 		( cfg.pages || [] ).forEach( function ( p ) { sel.appendChild( h( 'option', { value: String( p.id ), text: p.title + ' (#' + p.id + ')' } ) ); } );
 		return sel;
 	}
@@ -77,7 +77,7 @@
 	api( 'ai/status' ).then( function ( s ) {
 		var head = card( __( 'Insights & tools' ), __( 'Find the pages where SEO work pays off most, then let the AI fix them. Search Console features need the connection in Settings.' ) );
 		if ( ! s.gsc ) {
-			head.appendChild( note( __( 'Search Console is not connected, so opportunity finder, content decay and title tests are unavailable. Tools further down work without it.' ) ) );
+			head.appendChild( note( __( 'Search Console is not connected, so opportunity finder, content decay and title tests are unavailable. Tools further down work without it.' ), 'info' ) );
 			head.appendChild( h( 'p', null, h( 'a', { 'class': 'seo-button seo-button--secondary', href: cfg.settingsUrl, text: __( 'Open settings' ) } ) ) );
 		} else {
 			var tm = msgEl();
@@ -92,14 +92,14 @@
 
 		if ( s.gsc ) {
 			loader( __( 'Opportunity finder' ), __( 'Pages with many impressions but a click-through rate well below what this site itself gets at the same position (last 28 days). "Potential" compares with your own pages and is not a promise.' ), __( 'Find opportunities' ), 'ai/insights/opportunities', function ( out, rows, msg ) {
-				if ( ! rows.length ) { out.appendChild( note( __( 'No clear opportunities right now.' ), 'ok' ) ); return; }
+				if ( ! rows.length ) { out.appendChild( note( __( 'No clear opportunities right now.' ), 'empty' ) ); return; }
 				selectable( out, msg, rows, [ __( 'Page' ), __( 'Impressions' ), __( 'CTR (expected)' ), __( 'Position' ), __( 'Top query' ), __( 'Potential clicks' ), '' ], function ( r ) {
 					return [ link( r ), r.impressions, r.ctr + '% (' + r.expected + '%)', r.position, r.top_query, '+' + r.potential, btn( __( 'Suggest a title' ), 'seo-button--secondary', function () { startTest( r, msg ); } ) ];
 				}, function ( r ) { return r.top_query; } );
 			} );
 
 			loader( __( 'Content decay' ), __( 'Pages that lost at least 30% of their clicks compared with the previous 28 days, with the cause the figures show. Rewriting a snippet only helps when people click less at the same position.' ), __( 'Find declining pages' ), 'ai/insights/decay', function ( out, rows, msg ) {
-				if ( ! rows.length ) { out.appendChild( note( __( 'No pages with a clear decline.' ), 'ok' ) ); return; }
+				if ( ! rows.length ) { out.appendChild( note( __( 'No pages with a clear decline.' ), 'empty' ) ); return; }
 				out.appendChild( grid( [ __( 'Page' ), __( 'Clicks before → now' ), __( 'Drop' ), __( 'Impressions' ), __( 'Position' ), __( 'Cause' ), __( 'Last edited' ) ], rows.map( function ( r ) {
 					return [ link( r ), r.prev_clicks + ' → ' + r.clicks, '-' + r.drop + '%', r.prev_imp + ' → ' + r.impressions, r.prev_pos + ' → ' + ( r.position === null ? '-' : r.position ), h( 'span', null, h( 'strong', { text: r.why } ), r.notes.map( function ( n ) { return h( 'div', { 'class': 'seo-ai-old', text: n } ); } ) ), r.modified ];
 				} ) ) );
@@ -109,7 +109,7 @@
 		}
 
 		loader( __( 'Keyword cannibalization' ), s.gsc ? __( 'Queries where two or more of your pages compete in search results.' ) : __( 'Without Search Console this checks for pages that share the same focus keyphrase.' ), __( 'Check for cannibalization' ), 'ai/insights/cannibalization', function ( out, d ) {
-			if ( ! d.items.length ) { out.appendChild( note( __( 'No conflicts found.' ), 'ok' ) ); return; }
+			if ( ! d.items.length ) { out.appendChild( note( __( 'No conflicts found.' ), 'empty' ) ); return; }
 			d.items.forEach( function ( g ) {
 				out.appendChild( h( 'h3', { 'class': 'seo-ai__h3', text: g.query + ( g.total ? ' (' + g.total + ' ' + __( 'impressions' ) + ')' : '' ) } ) );
 				if ( g.why ) { out.appendChild( h( 'p', { text: g.why } ) ); }
@@ -156,7 +156,7 @@
 			busy( lb, true ); lout.textContent = ''; statusEl( lmsg, __( 'Working…' ) );
 			api( 'ai/insights/links', 'POST', { post_id: Number( lsel.value ) } ).then( function ( d ) {
 				statusEl( lmsg, '', 'ok' );
-				if ( d.note ) { lout.appendChild( note( d.note ) ); }
+				if ( d.note ) { lout.appendChild( note( d.note, 'info' ) ); }
 				if ( d.items.length ) {
 					lout.appendChild( grid( [ __( 'Link this text' ), __( 'To page' ), __( 'Where' ), __( 'Why' ) ], d.items.map( function ( i ) {
 						return [ i.anchor, h( 'a', { href: i.target_url, text: i.target_title } ), i.context, i.reason ];
@@ -183,7 +183,7 @@
 
 		/* 404 redirects */
 		loader( __( '404 → redirect suggestions' ), __( 'Takes your most frequent recent 404 errors and matches them to the closest existing page. Only confident matches are shown; you create each redirect with one click.' ), __( 'Suggest redirects' ), 'ai/insights/redirects', function ( out, d ) {
-			if ( d.note ) { out.appendChild( note( d.note ) ); }
+			if ( d.note ) { out.appendChild( note( d.note, 'info' ) ); }
 			if ( ! d.items.length ) { return; }
 			out.appendChild( grid( [ __( 'Broken URL' ), __( 'Hits' ), __( 'Redirect to' ), __( 'Confidence' ), __( 'Why' ), '' ], d.items.map( function ( i ) {
 				var m = msgEl();
