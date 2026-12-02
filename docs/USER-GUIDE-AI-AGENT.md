@@ -72,7 +72,7 @@ You may see only Review queue, Content and Links. That depends on your role.
 
 ## How do I…
 
-**…write a new page?** Content › **Plan a new page** › fill in the brief. Put true facts in; the AI may only use these. › **Save and start a draft** › read and correct › **Approve: create a WordPress draft** › open the draft in WordPress and publish it yourself.
+**…write a new page?** Content › **Plan a new page** › fill in the brief. Put true facts in; the AI may only use these. › **Save and start a draft** › read and correct › **Approve: create a WordPress draft** › open the draft in WordPress and publish it yourself. Or tick **Publish at a set time**, choose the date and press **Approve and schedule**: WordPress publishes it then.
 
 **…fill an empty page?** Content › Empty › **Write a text**. Same steps; ends with **Approve and write to the page**.
 

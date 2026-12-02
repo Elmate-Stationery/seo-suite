@@ -33,6 +33,8 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * New: spending limits that hold before a request is sent: $1 a day, $10 a month and $0.25 per task by default, plus 20 requests a day. The highest possible cost is reserved first and replaced by the real one.
 * New: Stop all AI requests, Pause background work, and cancel for queued pages, drafts and batches.
 * New: one AI task at a time for the whole site. Background automation needs a budget that an administrator saved.
+* New: when approving a new post, choose a publishing time and WordPress schedules it. A person still approves every draft.
+* Fixed: AI Agent lists, the review queue, redirects and the bulk editor stayed empty on sites with plain permalinks.
 * Changed: after a timeout nothing is sent again by itself. Every attempt counts. Unknown prices are refused. Web search is off until you allow it.
 
 = 1.1.0 =

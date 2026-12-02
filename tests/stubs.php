@@ -19,6 +19,7 @@ define( 'SEO_SUITE_VERSION', 'test' );
 	define( 'HOUR_IN_SECONDS', 3600 );
 	define( 'DAY_IN_SECONDS', 86400 );
 	define( 'WEEK_IN_SECONDS', 604800 );
+	define( 'YEAR_IN_SECONDS', 31536000 );
 
 	class WP_Error {
 		private $code, $message, $data;

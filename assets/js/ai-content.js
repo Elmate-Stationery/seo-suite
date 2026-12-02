@@ -113,7 +113,7 @@
 		else if ( openJob ) { job( top, openJob ); openJob = 0; }
 		else { top.appendChild( h( 'div', { 'class': 'seo-ai-row' }, btn( __( 'Plan a new page' ), 'seo-button--primary', function () { top.textContent = ''; briefForm( top, 'content/briefs/draft' ); } ) ) ); }
 		var state = { status: '', page: 1 };
-		kit.panel( body, __( 'Drafts' ), __( 'Approving writes exactly one draft to one page. New pages become WordPress drafts that you publish yourself.' ), 'content/jobs', state, function ( out, d, load, msg ) {
+		kit.panel( body, __( 'Drafts' ), __( 'Approving writes exactly one draft to one page. New pages become WordPress drafts that you publish yourself, or scheduled posts if you choose a publishing time.' ), 'content/jobs', state, function ( out, d, load, msg ) {
 			out.appendChild( h( 'div', { 'class': 'seo-ai-row' },
 				kit.select( [ [ '', __( 'Open' ) ], [ 'applied', __( 'Approved' ) ], [ 'rejected', __( 'Rejected' ) ], [ 'reverted', __( 'Taken back' ) ], [ 'copied', __( 'Prepared for copying' ) ], [ 'all', __( 'All' ) ] ], state.status, function ( v ) { state.status = v; state.page = 1; load(); } ),
 				( d.counts.queued || d.counts.running ) ? run( load, msg ) : null ) );
@@ -272,7 +272,9 @@
 			if ( j.status === 'failed' ) { out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, button( __( 'Try again' ), 'retry' ) ) ); }
 			if ( j.status === 'draft' ) { review( j ); } else if ( j.sections.length ) { sectionsView( j ); }
 			if ( j.status === 'copied' ) { copyBox( j ); }
-			if ( j.status === 'applied' ) { out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, button( __( 'Take back' ), 'revert', {}, '', __( 'Put the page back to the text before this draft?' ) ) ) ); }
+			if ( j.status === 'applied' && j.publish_at ) { out.appendChild( note( fmt( __( 'Scheduled: WordPress publishes this post on %s (%s). Change or cancel the date in the WordPress editor.' ), j.publish_at.slice( 0, 16 ), j.tz ), 'ok' ) ); }
+			if ( j.status === 'applied' && j.edit ) { out.appendChild( h( 'p', null, h( 'a', { href: j.edit, text: __( 'Open in the WordPress editor' ) } ) ) ); }
+			if ( j.status === 'applied' ) { out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, button( __( 'Take back' ), 'revert', {}, '', j.publish_at ? __( 'Move the scheduled post to the trash? It will not be published.' ) : __( 'Put the page back to the text before this draft?' ) ) ) ); }
 			if ( [ 'queued', 'questions', 'draft', 'failed' ].indexOf( j.status ) !== -1 ) { out.appendChild( rejectRow() ); }
 		}
 		function questions( j ) {
@@ -321,9 +323,23 @@
 			var reason = input( '', { placeholder: __( 'Reason for changing this page now' ), 'aria-label': __( 'Reason for changing this page now' ) } );
 			if ( j.hold ) { out.appendChild( note( j.hold.text ) ); out.appendChild( reason ); }
 			if ( ! j.can ) { out.appendChild( note( __( 'You may not edit this page.' ) ) ); return; }
-			out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, button( j.format === 'copy' ? __( 'Approve for copying' ) : j.mode === 'create' ? __( 'Approve: create a WordPress draft' ) : __( 'Approve and write to the page' ), 'approve', function () {
-				return { confirmed: Object.keys( ticks ).filter( function ( k ) { return ticks[ k ]; } ), reason: reason.value };
-			}, 'seo-button--primary', j.format === 'copy' || j.mode === 'create' ? '' : __( 'Write this text to the live page now?' ) ) ) );
+			var when = null, timed = null;
+			if ( j.can_schedule ) {
+				when = h( 'input', { type: 'datetime-local', step: 60, disabled: true, 'aria-label': __( 'Publishing time' ) } );
+				timed = h( 'input', { type: 'checkbox' } );
+				timed.addEventListener( 'change', function () { when.disabled = ! timed.checked; if ( timed.checked ) { when.focus(); } } );
+				out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, h( 'label', null, timed, ' ' + __( 'Publish at a set time' ) ), when, h( 'span', { 'class': 'seo-ai-old', text: fmt( __( 'Site time (%s). At least five minutes ahead.' ), j.tz ) } ) ) );
+			}
+			var go = btn( j.format === 'copy' ? __( 'Approve for copying' ) : j.mode === 'create' ? __( 'Approve: create a WordPress draft' ) : __( 'Approve and write to the page' ), 'seo-button--primary', function () {
+				var at = timed && timed.checked ? when.value : '';
+				if ( timed && timed.checked && ! at ) { setStatus( msg, __( 'Choose a publishing time, or untick "Publish at a set time".' ), 'error' ); return; }
+				var ask = at ? fmt( __( 'Schedule this post? WordPress will publish it on %s without asking again. You can change or cancel the date in the editor until then.' ), at.replace( 'T', ' ' ) ) : ( j.format === 'copy' || j.mode === 'create' ? '' : __( 'Write this text to the live page now?' ) );
+				if ( ask && ! window.confirm( ask ) ) { return; }
+				busy( go, true );
+				post( 'approve', { confirmed: Object.keys( ticks ).filter( function ( k ) { return ticks[ k ]; } ), reason: reason.value, publish_at: at } ).catch( fail( msg ) ).then( function () { busy( go, false ); } );
+			} );
+			if ( timed ) { timed.addEventListener( 'change', function () { go.textContent = timed.checked ? __( 'Approve and schedule' ) : __( 'Approve: create a WordPress draft' ); } ); }
+			out.appendChild( h( 'div', { 'class': 'seo-ai-row' }, go ) );
 		}
 		load();
 	}

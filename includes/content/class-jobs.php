@@ -172,6 +172,12 @@ final class Jobs {
 			$out['copy']    = Generator::render( $j['sections'], 'copy' === $j['format'] ? 'html' : $j['format'] );
 			$out['preview'] = Preview::url( $j );
 			$out['hold']    = $j['obj'] && 'draft' === $j['status'] ? self::hold( $j ) : null;
+			$out['tz']      = function_exists( 'wp_timezone_string' ) ? wp_timezone_string() : 'UTC';
+			$out['can_schedule'] = 'draft' === $j['status'] && self::can_schedule( $j, $brief );
+			$made                = ! empty( $j['undo']['created'] ) ? get_post( (int) $j['undo']['created'] ) : null;
+			$out['post_status']  = $made ? $made->post_status : '';
+			$out['publish_at']   = $made && 'future' === $made->post_status ? $made->post_date : '';
+			$out['edit']         = $made ? (string) get_edit_post_link( $made->ID, 'raw' ) : '';
 			if ( $j['obj'] ) {
 				$old         = self::content( $j['type'], $j['obj'] );
 				$out['diff'] = 'copy' === $j['format'] ? '' : (string) wp_text_diff( self::lines( $old ), self::lines( self::result( $j, $old ) ), array( 'show_split_view' => true ) );
@@ -622,9 +628,10 @@ final class Jobs {
 	 * Approve one draft. Everything is checked again at this moment.
 	 *
 	 * @param string[] $confirmed IDs of the findings the person confirmed one by one.
+	 * @param string   $publish_at Site time "Y-m-d H:i" at which a new post is published. Empty = it stays a draft.
 	 * @return array{status:string,post:int}|\WP_Error
 	 */
-	public static function approve( $id, array $confirmed = array(), $reason = '' ) {
+	public static function approve( $id, array $confirmed = array(), $reason = '', $publish_at = '' ) {
 		$j = self::reviewable( $id, array( 'draft' ) );
 		if ( is_wp_error( $j ) ) {
 			return $j;
@@ -661,6 +668,20 @@ final class Jobs {
 		if ( $left ) {
 			return new \WP_Error( 'seo_suite_confirm', __( 'Confirm each open point first, or edit the text.', 'seo-suite' ), array( 'status' => 422, 'left' => $left ) );
 		}
+		$when = self::publish_time( $publish_at );
+		if ( is_wp_error( $when ) ) {
+			return $when;
+		}
+		if ( $when ) {
+			if ( ! self::can_schedule( $j, $b ) ) {
+				return self::err( __( 'Only a new post can be scheduled, and only by someone who may publish it.', 'seo-suite' ), 403 );
+			}
+			$max = (int) Settings::get( 'content_per_day' );
+			if ( $max > 0 && self::scheduled_on( substr( $when['local'], 0, 10 ) ) >= $max ) {
+				/* translators: 1: number of posts, 2: date */
+				return self::err( sprintf( __( '%1$d AI-written posts are already scheduled for %2$s. Choose another day, or change "Pages that may receive new text per day".', 'seo-suite' ), $max, substr( $when['local'], 0, 10 ) ), 429 );
+			}
+		}
 		$max = (int) Settings::get( 'content_per_day' );
 		if ( $max > 0 && self::today() >= $max ) {
 			/* translators: %d: pages */
@@ -672,7 +693,7 @@ final class Jobs {
 			return array( 'status' => 'copied', 'post' => $j['obj'] );
 		}
 		if ( 'create' === $j['mode'] ) {
-			return self::make( $j, $b );
+			return self::make( $j, $b, $when );
 		}
 		$hold = self::hold( $j );
 		if ( $hold && '' === $reason ) {
@@ -776,8 +797,53 @@ final class Jobs {
 		return $done;
 	}
 
-	/** A new page becomes a WordPress draft. Publishing it stays a separate step for a person. */
-	private static function make( array $j, array $b ) {
+	/**
+	 * Read a publishing time in site time. It has to lie at least five minutes and at most a year ahead.
+	 *
+	 * @return array{local:string,gmt:string,ts:int}|null|\WP_Error Null when no time was given.
+	 */
+	public static function publish_time( $value, $now = null ) {
+		$value = trim( str_replace( 'T', ' ', (string) $value ) );
+		if ( '' === $value ) {
+			return null;
+		}
+		$tz = function_exists( 'wp_timezone' ) ? wp_timezone() : new \DateTimeZone( 'UTC' );
+		$d  = preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/', $value ) ? \DateTime::createFromFormat( strlen( $value ) > 16 ? 'Y-m-d H:i:s' : 'Y-m-d H:i', $value, $tz ) : false;
+		if ( ! $d || $d->format( strlen( $value ) > 16 ? 'Y-m-d H:i:s' : 'Y-m-d H:i' ) !== $value ) {
+			return self::err( __( 'The publishing time could not be read.', 'seo-suite' ) );
+		}
+		$now = null === $now ? time() : (int) $now;
+		$ts  = $d->getTimestamp();
+		if ( $ts < $now + 5 * MINUTE_IN_SECONDS ) {
+			return self::err( __( 'Choose a publishing time at least five minutes from now.', 'seo-suite' ) );
+		}
+		if ( $ts > $now + YEAR_IN_SECONDS ) {
+			return self::err( __( 'Choose a publishing time within the next year.', 'seo-suite' ) );
+		}
+		return array( 'local' => $d->format( 'Y-m-d H:i:s' ), 'gmt' => gmdate( 'Y-m-d H:i:s', $ts ), 'ts' => $ts );
+	}
+
+	/** A new post (not text to copy) of a type the current person may publish. */
+	private static function can_schedule( array $j, $b ) {
+		if ( 'create' !== $j['mode'] || 'copy' === $j['format'] || ! $b ) {
+			return false;
+		}
+		$pto = get_post_type_object( $b['data']['post_type'] );
+		return $pto && current_user_can( $pto->cap->publish_posts );
+	}
+
+	/** AI-written posts waiting to be published on a day (site time). */
+	private static function scheduled_on( $day ) {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_seo_ai_draft' WHERE p.post_status = 'future' AND p.post_date >= %s AND p.post_date < %s", $day . ' 00:00:00', gmdate( 'Y-m-d', strtotime( $day . ' 00:00:00 UTC' ) + DAY_IN_SECONDS ) . ' 00:00:00' ) );
+	}
+
+	/**
+	 * A new page becomes a WordPress draft, or a scheduled post when the person chose a time while approving.
+	 * Nothing is published without that approval.
+	 */
+	private static function make( array $j, array $b, $when = null ) {
 		global $wpdb;
 		$type = $b['data']['post_type'];
 		$pto  = get_post_type_object( $type );
@@ -787,19 +853,28 @@ final class Jobs {
 		if ( ! $wpdb->query( $wpdb->prepare( 'UPDATE `' . self::t() . "` SET status = 'applied', reviewer_id = %d, applied_at = %s, updated_at = %s WHERE id = %d AND status = 'draft'", get_current_user_id(), self::now(), self::now(), $j['id'] ) ) ) { // phpcs:ignore WordPress.DB
 			return self::err( __( 'This draft is not open any more.', 'seo-suite' ), 409 );
 		}
-		$id = wp_insert_post( wp_slash( array( 'post_type' => $type, 'post_status' => 'draft', 'post_title' => $j['title'], 'post_content' => Generator::render( $j['sections'], $j['format'] ) ) ), true );
+		$post = array( 'post_type' => $type, 'post_status' => 'draft', 'post_title' => $j['title'], 'post_content' => Generator::render( $j['sections'], $j['format'] ) );
+		if ( $when ) {
+			$post = array_merge( $post, array( 'post_status' => 'future', 'post_date' => $when['local'], 'post_date_gmt' => $when['gmt'], 'edit_date' => true ) );
+		}
+		$id = wp_insert_post( wp_slash( $post ), true );
 		if ( is_wp_error( $id ) ) {
 			self::set( $j['id'], array( 'status' => 'draft', 'note' => $id->get_error_message() ) );
 			return $id;
 		}
+		if ( $when && 'future' !== get_post_status( $id ) ) {
+			// WordPress publishes at once when the time has passed meanwhile; never let that happen silently.
+			wp_update_post( array( 'ID' => $id, 'post_status' => 'draft' ) );
+			$when = null;
+		}
 		update_post_meta( $id, '_seo_ai_draft', $j['id'] );
 		$j['obj'] = (int) $id;
-		self::set( $j['id'], array( 'object_id' => $id ), array( 'undo' => array( 'created' => $id, 'meta' => self::keyphrases( $j, $b ) ) ) );
+		self::set( $j['id'], array( 'object_id' => $id ), array( 'undo' => array( 'created' => $id, 'meta' => self::keyphrases( $j, $b ), 'scheduled' => $when ? $when['gmt'] : '' ) ) );
 		Ownership::mark( 'post:post_content', $id, get_post( $id )->post_content );
-		Audit::log( 'content_create', array( 'job' => $j['id'] ), 'post', $id );
+		Audit::log( 'content_create', array( 'job' => $j['id'], 'publish_at' => $when ? $when['gmt'] : '' ), 'post', $id );
 		do_action( 'seo_suite_review', 'approve', 'content', 'post', $id, array( 'edited' => $j['edited'], 'mode' => 'create' ) );
 		self::opportunity_done( $b );
-		return array( 'status' => 'applied', 'post' => (int) $id, 'edit' => (string) get_edit_post_link( $id, 'raw' ) );
+		return array( 'status' => 'applied', 'post' => (int) $id, 'edit' => (string) get_edit_post_link( $id, 'raw' ), 'publish_at' => $when ? $when['local'] : '' );
 	}
 
 	/** Take an approved draft back. Refuses when the page was edited since. */
@@ -809,7 +884,7 @@ final class Jobs {
 			return $j;
 		}
 		if ( ! empty( $j['undo']['created'] ) ) {
-			if ( 'draft' !== get_post_status( $j['undo']['created'] ) ) {
+			if ( ! in_array( get_post_status( $j['undo']['created'] ), array( 'draft', 'future' ), true ) ) {
 				return self::err( __( 'The page is published or was removed. Manage it in WordPress.', 'seo-suite' ), 409 );
 			}
 			if ( ! current_user_can( 'delete_post', $j['undo']['created'] ) ) {

@@ -219,7 +219,7 @@ final class Content_Controller {
 			case 'section':
 				return $this->ok( Jobs::section( $id, isset( $b['n'] ) ? absint( $b['n'] ) : 0, isset( $b['wish'] ) ? (string) $b['wish'] : '' ) );
 			case 'approve':
-				return Jobs::approve( $id, isset( $b['confirmed'] ) && is_array( $b['confirmed'] ) ? array_map( 'strval', $b['confirmed'] ) : array(), isset( $b['reason'] ) ? (string) $b['reason'] : '' );
+				return Jobs::approve( $id, isset( $b['confirmed'] ) && is_array( $b['confirmed'] ) ? array_map( 'strval', $b['confirmed'] ) : array(), isset( $b['reason'] ) ? (string) $b['reason'] : '', isset( $b['publish_at'] ) ? (string) $b['publish_at'] : '' );
 			case 'reject':
 				return $this->ok( Jobs::reject( $id, isset( $b['why'] ) ? (string) $b['why'] : '' ) );
 			case 'retry':

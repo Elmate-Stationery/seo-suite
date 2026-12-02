@@ -5,6 +5,9 @@
 	var cfg = window.seoSuiteAdmin || {};
 	var t = cfg.i18n || {};
 
+	/* With plain permalinks the base already has "?rest_route=", so the path's own query starts with "&". */
+	function restJoin( base, path ) { return base.indexOf( '?' ) !== -1 ? base + path.replace( '?', '&' ) : base + path; }
+
 	function api( path, method, body ) {
 		var opts = {
 			method: method || 'GET',
@@ -15,7 +18,7 @@
 			opts.headers[ 'Content-Type' ] = 'application/json';
 			opts.body = JSON.stringify( body );
 		}
-		return fetch( cfg.restUrl + path, opts ).then( function ( res ) {
+		return fetch( restJoin( cfg.restUrl, path ), opts ).then( function ( res ) {
 			return res.json().then( function ( data ) {
 				if ( ! res.ok ) {
 					var err = new Error( ( data && data.message ) || t.error );

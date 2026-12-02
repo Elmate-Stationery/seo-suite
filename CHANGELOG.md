@@ -10,7 +10,7 @@ All versions of SEO Suite, newest first. The short version is in `readme.txt`; t
 
 ## 1.2.0 – not committed yet
 
-AI credits are protected before a request is sent. Tests: 118, with 774 checks.
+AI credits are protected before a request is sent. Tests: 119, with 787 checks.
 
 ### Added
 
@@ -21,20 +21,25 @@ AI credits are protected before a request is sent. Tests: 118, with 774 checks.
 5. **Limits in US dollars** per day, per month and per task. The highest possible cost is reserved before sending and replaced by the real cost afterwards. Web search fees, batches and keyword figures count. Warning at 80%.
 6. **An estimate** before a queue run, a bulk order and a draft.
 7. Activity log: each attempt has its own line, with the state, the searches and the task. Database version 10.
+8. **Publish at a set time** when approving a new post. The draft becomes a WordPress scheduled post. Only for a new page, only for someone who may publish it, 5 minutes to 1 year ahead in site time; the daily limit for new text also counts the posts scheduled for that day. **Take back** moves it to the trash before it is published.
+
+### Fixed
+
+- On sites with plain permalinks (`?p=123`), lists on the AI Agent screens, the review queue, redirects, the bulk editor and the editor box asked for broken addresses and stayed empty. Headless schema links on such sites are fixed too.
 
 ### Changed
 
-8. **One AI task at a time**, for the whole site. *Before:* background work, buttons and drafts could run side by side. Up to three can be allowed.
-9. **Automation needs a saved budget.** Until an administrator saves a budget per day or per month, nothing runs in the background.
-10. **Defaults:** 20 requests a day (before 100), one page per run (before 3), *Queue new content when it is published* off, web search off. 0 requests a day no longer means "no limit"; it means 20.
-11. **No repeat after a timeout or a server error.** The service may already have worked and charged. Only answers that certainly cost nothing (busy, 429, 503, 529) are repeated, once. A lost request is marked and waits for a person; its reserved amount stays counted.
-12. **Drafts** use the same pause as the queue and at most three tries.
-13. **A batch without a clear answer** is not sent again by itself.
-14. **Connection tests** count, at most ten a day and one every 30 seconds.
-15. **Weekly AI search checks and competitor explanations** pause the queue after service errors; the monthly report obeys the pause.
-16. **Unknown prices are refused** when any limit in dollars is set. This also applies to the web search fee.
-17. Requests above 150,000 bytes are refused, and no request follows a redirect.
-18. Gemini web search has its own switch, off, because Gemini cannot be given a maximum number of searches.
+9. **One AI task at a time**, for the whole site. *Before:* background work, buttons and drafts could run side by side. Up to three can be allowed.
+10. **Automation needs a saved budget.** Until an administrator saves a budget per day or per month, nothing runs in the background.
+11. **Defaults:** 20 requests a day (before 100), one page per run (before 3), *Queue new content when it is published* off, web search off. 0 requests a day no longer means "no limit"; it means 20.
+12. **No repeat after a timeout or a server error.** The service may already have worked and charged. Only answers that certainly cost nothing (busy, 429, 503, 529) are repeated, once. A lost request is marked and waits for a person; its reserved amount stays counted.
+13. **Drafts** use the same pause as the queue and at most three tries.
+14. **A batch without a clear answer** is not sent again by itself.
+15. **Connection tests** count, at most ten a day and one every 30 seconds.
+16. **Weekly AI search checks and competitor explanations** pause the queue after service errors; the monthly report obeys the pause.
+17. **Unknown prices are refused** when any limit in dollars is set. This also applies to the web search fee.
+18. Requests above 150,000 bytes are refused, and no request follows a redirect.
+19. Gemini web search has its own switch, off, because Gemini cannot be given a maximum number of searches.
 
 ### After updating
 

@@ -98,9 +98,12 @@ Every suggested phrase shows its source: you, Search Console, page text, your ca
 |---|---|
 | Approve and write to the page | Writes into an empty page or adds sections |
 | Approve: create a WordPress draft | New page as a draft; **you** publish it |
+| Approve and schedule | New post with **Publish at a set time** ticked: WordPress publishes it at that time |
 | Approve for copying | For page builders: copy it yourself |
 
-7. **Take back** restores the page as it was.
+7. **Take back** restores the page as it was. For a scheduled post it moves the post to the trash, so it is not published.
+
+**Publishing at a set time.** Only for a new page, and only if you may publish that kind of content. The time is site time (Settings › General), at least five minutes and at most a year ahead. You confirm the date before approval; afterwards you can change or cancel it in the WordPress editor until then. *Pages that may receive new text per day* also counts the posts scheduled for the same day. WordPress publishes through WP-Cron, so on a site with few visitors it can happen a little late. Nothing is published without a person approving that draft.
 
 **How it works inside.** Checks, without AI: overuse of the phrase, other pages with the same aim, numbers and claims that are in none of your facts, text shared with your pages (30% and more blocks), other drafts or competitor pages, category claims against real products. They run again before approval.
 

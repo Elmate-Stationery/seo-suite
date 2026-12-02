@@ -190,7 +190,7 @@ final class Headless {
 			$count = (int) wp_count_posts( $pt )->publish;
 			$pages = max( 1, (int) ceil( $count / 50 ) );
 			for ( $i = 1; $i <= $pages && $count; $i++ ) {
-				echo '<schema><loc>' . esc_url( rest_url( self::NS . '/schema/' . $pt . '?page=' . $i ) ) . "</loc></schema>\n"; // phpcs:ignore WordPress.Security.EscapeOutput
+				echo '<schema><loc>' . esc_url( add_query_arg( 'page', $i, rest_url( self::NS . '/schema/' . $pt ) ) ) . "</loc></schema>\n"; // phpcs:ignore WordPress.Security.EscapeOutput
 			}
 		}
 		echo '</schemamap>';

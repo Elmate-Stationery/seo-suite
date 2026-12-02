@@ -233,7 +233,7 @@
 			return;
 		}
 		pendingMedia[ id ] = true;
-		fetch( cfg.wpRestUrl + 'media/' + id + '?_fields=source_url,alt_text,media_details', { credentials: 'same-origin', headers: { 'X-WP-Nonce': cfg.nonce } } )
+		fetch( restJoin( cfg.wpRestUrl, 'media/' + id + '?_fields=source_url,alt_text,media_details' ), { credentials: 'same-origin', headers: { 'X-WP-Nonce': cfg.nonce } } )
 			.then( function ( r ) { return r.json(); } )
 			.then( function ( d ) {
 				var sizes = d && d.media_details && d.media_details.sizes;
@@ -581,13 +581,16 @@
 
 	/* REST ----------------------------------------------------------------- */
 
+	/* With plain permalinks the base already has "?rest_route=", so the path's own query starts with "&". */
+	function restJoin( base, path ) { return base.indexOf( '?' ) !== -1 ? base + path.replace( '?', '&' ) : base + path; }
+
 	function api( path, method, body ) {
 		var opts = { method: method || 'GET', credentials: 'same-origin', headers: { 'X-WP-Nonce': cfg.nonce } };
 		if ( body ) {
 			opts.headers[ 'Content-Type' ] = 'application/json';
 			opts.body = JSON.stringify( body );
 		}
-		return fetch( cfg.restUrl + path, opts ).then( function ( r ) { return r.json(); } );
+		return fetch( restJoin( cfg.restUrl, path ), opts ).then( function ( r ) { return r.json(); } );
 	}
 
 	var usedTimer;

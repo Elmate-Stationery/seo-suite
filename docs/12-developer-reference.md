@@ -151,7 +151,7 @@ add_filter( 'seo_suite_allowed_query_vars', function ( $vars ) {
 php tests/run.php
 ```
 
-118 tests with 774 checks (1.2.0). They need no WordPress, database, network or key, because WordPress is replaced by stubs (`tests/stubs.php`). They do not prove behaviour on a real site.
+119 tests with 787 checks (1.2.0). They need no WordPress, database, network or key, because WordPress is replaced by stubs (`tests/stubs.php`). They do not prove behaviour on a real site.
 
 ## 12.9 Releasing a version
 

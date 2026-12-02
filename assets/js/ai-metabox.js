@@ -146,8 +146,11 @@
 		setMsg( '' );
 	}
 
+	/* With plain permalinks the base already has "?rest_route=", so the path's own query starts with "&". */
+	function restJoin( base, path ) { return base.indexOf( '?' ) !== -1 ? base + path.replace( '?', '&' ) : base + path; }
+
 	function post( path, data ) {
-		return fetch( cfg.restUrl + path, {
+		return fetch( restJoin( cfg.restUrl, path ), {
 			method: 'POST',
 			credentials: 'same-origin',
 			headers: { 'X-WP-Nonce': cfg.nonce, 'Content-Type': 'application/json' },

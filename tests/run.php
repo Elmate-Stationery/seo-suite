@@ -10,6 +10,7 @@
 // phpcs:ignoreFile
 
 use SEO_Suite\AI\Gate;
+use SEO_Suite\Content\Jobs;
 use SEO_Suite\AI\Guard;
 use SEO_Suite\AI\Assistant;
 use SEO_Suite\AI\Batch;
@@ -1612,6 +1613,20 @@ $tests['keyword service: reserved, real cost kept, stopped with the rest'] = sta
 	Gate::stop( true );
 	T::same( 'seo_suite_ai_stopped', code( $m->invoke( null, 'https://x', array() ) ), 'stop' );
 	T::same( 2, count( T::$requests ), 'nothing more sent' );
+};
+$tests['drafts: publishing time is read strictly and lies ahead'] = static function () {
+	$now = gmmktime( 12, 0, 0, 6, 1, 2026 );
+	T::same( null, Jobs::publish_time( '', $now ), 'empty = stays a draft' );
+	$t = Jobs::publish_time( '2026-06-02T09:30', $now );
+	T::same( array( '2026-06-02 09:30:00', '2026-06-02 09:30:00' ), array( $t['local'], $t['gmt'] ), 'from the date field' );
+	foreach ( array( '2026-06-01 12:03' => 'too soon', '2026-06-01 11:00' => 'past', '2027-07-01 10:00' => 'over a year', '2026-02-30 10:00' => 'no such day', 'tomorrow' => 'words', '2026-06-02 9:30' => 'loose' ) as $v => $why ) {
+		T::same( true, is_wp_error( Jobs::publish_time( $v, $now ) ), $why );
+	}
+	$src = file_get_contents( SEO_SUITE_DIR . 'includes/content/class-jobs.php' );
+	T::same( 1, substr_count( $src, "'post_status' => 'future'" ), 'only one place schedules' );
+	T::same( 1, preg_match( '/if \( \$when \) \{\s*\$post = array_merge\( \$post, array\( .post_status. => .future./', $src ), 'only with a time chosen while approving' );
+	T::same( 0, preg_match( "/'post_status's*=>s*'publish'/", $src ), 'never published at once' );
+	T::same( 1, substr_count( $src, "'future' !== get_post_status( \$id )" ), 'a time that passed meanwhile leaves a draft' );
 };
 $tests['no request leaves the plugin around the gate'] = static function () {
 	$ok   = array( 'class-provider.php', 'class-keyword-data.php' );
