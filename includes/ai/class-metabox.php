@@ -63,6 +63,14 @@ final class Metabox {
 			echo '</p>';
 			return;
 		}
+		if ( Gate::stopped() ) {
+			echo '<p>' . esc_html__( 'The AI Agent is switched off, so no AI suggestions are made. Your SEO fields work as usual.', 'seo-suite' );
+			if ( current_user_can( Capabilities::MANAGE ) ) {
+				echo ' <a href="' . esc_url( Menu::url( 'ai-agent', array( 'tab' => 'settings' ) ) ) . '">' . esc_html__( 'Open AI Agent settings', 'seo-suite' ) . '</a>';
+			}
+			echo '</p>';
+			return;
+		}
 		?>
 		<div class="seo-ai-box" data-seo-ai-box>
 			<p class="description"><?php esc_html_e( 'Reads this page (including unsaved changes) and suggests SEO fields. Nothing is saved until you click Update.', 'seo-suite' ); ?></p>
@@ -99,7 +107,7 @@ final class Metabox {
 			wp_set_script_translations( 'seo-suite-protect', 'seo-suite' );
 			wp_localize_script( 'seo-suite-protect', 'seoSuiteProtect', array( 'id' => (int) $post->ID ) );
 		}
-		if ( ! Settings::is_configured() ) {
+		if ( ! Settings::is_configured() || Gate::stopped() ) {
 			return;
 		}
 		wp_enqueue_style( 'seo-suite-ai-editor', SEO_SUITE_URL . 'assets/css/ai.css', array(), SEO_SUITE_VERSION );

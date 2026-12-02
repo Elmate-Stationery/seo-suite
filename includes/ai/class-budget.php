@@ -101,9 +101,16 @@ final class Budget {
 	}
 
 	/** All text in a request body. */
-	private static function text( $payload ) {
+	public static function text( $payload ) {
+		// An inline image is counted as IMAGE_TOKENS in ceiling(), not by the length of its encoded bytes.
+		if ( is_array( $payload ) && isset( $payload['type'] ) && 'base64' === $payload['type'] ) {
+			return '';
+		}
 		$out = '';
 		foreach ( (array) $payload as $v ) {
+			if ( is_string( $v ) && 0 === strncmp( $v, 'data:image/', 11 ) ) {
+				continue;
+			}
 			$out .= is_scalar( $v ) ? $v . ' ' : ( null === $v ? '' : self::text( $v ) );
 		}
 		return $out;

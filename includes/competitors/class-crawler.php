@@ -61,6 +61,9 @@ final class Crawler {
 	}
 
 	public static function daily() {
+		if ( \SEO_Suite\AI\Gate::stopped() ) {
+			return;
+		}
 		Store::purge();
 		foreach ( Store::all( 'active' ) as $c ) {
 			Differ::classify( $c );
@@ -75,6 +78,9 @@ final class Crawler {
 	/** One slice of work, spread evenly over all active competitors. */
 	public static function tick( $seconds = 45 ) {
 		global $wpdb;
+		if ( \SEO_Suite\AI\Gate::stopped() ) {
+			return 0;
+		}
 		$seconds = is_numeric( $seconds ) && $seconds > 0 ? (int) $seconds : 45;
 		$lock    = substr( $wpdb->prefix . 'seo_suite_crawl', 0, 60 );
 		// phpcs:ignore WordPress.DB
@@ -337,6 +343,9 @@ final class Crawler {
 
 	/** Look at one competitor now. */
 	public static function now( $id ) {
+		if ( \SEO_Suite\AI\Gate::stopped() ) {
+			return false;
+		}
 		$c = Store::get( $id );
 		if ( ! $c || 'active' !== $c['status'] ) {
 			return false;

@@ -334,6 +334,9 @@ final class Differ {
 
 	/** Every active competitor; called hourly. */
 	public static function classify_all() {
+		if ( \SEO_Suite\AI\Gate::stopped() ) {
+			return;
+		}
 		foreach ( Store::all( 'active' ) as $c ) {
 			self::classify( $c );
 		}

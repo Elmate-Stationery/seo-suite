@@ -105,6 +105,9 @@ final class Term_Watch {
 	/** Once a day every category with a text of its own is looked at. */
 	public static function queue_all() {
 		global $wpdb;
+		if ( \SEO_Suite\AI\Gate::stopped() ) {
+			return;
+		}
 		$tax = Options::taxonomies();
 		if ( ! $tax ) {
 			return;
@@ -120,6 +123,9 @@ final class Term_Watch {
 	/* Checking ---------------------------------------------------------------- */
 
 	public static function run( $limit = 100 ) {
+		if ( \SEO_Suite\AI\Gate::stopped() ) {
+			return;
+		}
 		self::flush();
 		$d  = get_option( self::DIRTY );
 		$d  = is_array( $d ) ? $d : array();

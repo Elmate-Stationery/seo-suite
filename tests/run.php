@@ -1628,6 +1628,121 @@ $tests['drafts: publishing time is read strictly and lies ahead'] = static funct
 	T::same( 0, preg_match( "/'post_status's*=>s*'publish'/", $src ), 'never published at once' );
 	T::same( 1, substr_count( $src, "'future' !== get_post_status( \$id )" ), 'a time that passed meanwhile leaves a draft' );
 };
+/* Master switch and AI image texts (1.3.0) --------------------------------------- */
+
+function image_file( $id ) {
+	T::attachment( $id );
+	T::$posts[ $id ]['post_mime_type'] = 'image/jpeg';
+}
+$tests['master switch: off message, and every background job checks it first'] = static function () {
+	anthropic();
+	T::same( true, Gate::on(), 'on by default' );
+	Gate::stop( true, 'test' );
+	T::same( false, Gate::on(), 'off' );
+	$e = Gate::check();
+	T::same( array( 'seo_suite_ai_stopped', 423 ), array( $e->get_error_code(), $e->get_error_data()['status'] ), 'code and status' );
+	T::ok( false !== strpos( $e->get_error_message(), 'switched off' ), 'plain message' );
+	$guards = array(
+		'includes/content/class-inventory.php'   => array( 'restart', 'step' ),
+		'includes/content/class-term-watch.php'  => array( 'queue_all', 'run' ),
+		'includes/content/class-links.php'       => array( 'suggest' ),
+		'includes/competitors/class-differ.php'  => array( 'classify_all' ),
+		'includes/competitors/class-crawler.php' => array( 'daily', 'tick', 'now' ),
+		'includes/ai/class-queue.php'            => array( 'on_transition' ),
+	);
+	foreach ( $guards as $file => $fns ) {
+		$src = file_get_contents( SEO_SUITE_DIR . $file );
+		foreach ( $fns as $fn ) {
+			T::same( 1, preg_match( '/function ' . $fn . '\([^)]*\)\s*\{\s*(?:[^{}]*?\n\s*)?if \( \\\\SEO_Suite\\\\AI\\\\Gate::stopped\(\) \)/', $src ), $file . ' ' . $fn . ' checks the switch' );
+		}
+	}
+	foreach ( array( 'class-metabox.php', 'class-media.php', 'class-mcp.php' ) as $f ) {
+		T::ok( false !== strpos( file_get_contents( SEO_SUITE_DIR . 'includes/ai/' . $f ), 'Gate::' ), $f . ' checks the switch' );
+	}
+	Gate::stop( false );
+	T::same( true, Gate::on(), 'on again' );
+};
+$tests['image texts: off by default, a copy is sent by default'] = static function () {
+	T::same( false, (bool) Settings::get( 'f_media' ), 'feature off' );
+	T::same( 'copy', Settings::get( 'image_send' ), 'resized copy' );
+	image_file( 7 );
+	T::same( false, SEO_Suite\AI\Image_Agent::allowed( 7 ), 'not allowed while off' );
+	T::settings( array( 'f_media' => true ) );
+	T::same( true, SEO_Suite\AI\Image_Agent::allowed( 7 ), 'allowed when on' );
+	T::post( 8 );
+	T::same( false, SEO_Suite\AI\Image_Agent::allowed( 8 ), 'a page is not an image' );
+	T::$posts[7]['post_mime_type'] = 'image/svg+xml';
+	unset( $GLOBALS['post_cache'][7] );
+	T::same( false, SEO_Suite\AI\Image_Agent::allowed( 7 ), 'SVG is not sent' );
+};
+$tests['image texts: cleaned and kept within limits'] = static function () {
+	$t = SEO_Suite\AI\Image_Agent::texts( array( 'title' => 'Photo of a red chair.', 'alt' => 'An image of a red chair on grass.', 'caption' => str_repeat( 'word ', 80 ), 'description' => array( 'x' ) ) );
+	T::same( 'A red chair', $t['title'], 'prefix and period removed' );
+	T::same( 'A red chair on grass', $t['alt'], 'alt' );
+	T::ok( mb_strlen( $t['caption'] ) <= 200, 'caption limit' );
+	T::same( '', $t['description'], 'not text = empty' );
+	T::same( array( 'img:title', 'img:alt', 'img:caption', 'img:description', 'alt' ), array( Learning::field( 'post:post_title', 'image' ), Learning::field( 'alt:7', 'image' ), Learning::field( 'post:post_excerpt', 'image' ), Learning::field( 'post:post_content', 'image' ), Learning::field( 'alt:7' ) ), 'learned apart from page texts' );
+};
+$tests['image texts: saved only for the accepted fields, never by automation'] = static function () {
+	image_file( 7 );
+	T::$meta[7]['_wp_attachment_image_alt'] = 'Old alt';
+	$items = array( item( 'post:post_title', 'img7', 'Red chair' ), item( 'alt:7', 'Old alt', 'A red chair on grass' ), item( 'post:post_excerpt', '', 'Caption' ), item( 'alt:8', '', 'Wrong image' ) );
+	$id    = Store::insert( 7, 'pending', 'manual', array( 'items' => $items ), '', 'image' );
+	T::same( 'image', Queue::type( Store::get( $id ) ), 'kept as an image row' );
+	$r = Applier::apply( $id, null, array(), false, true );
+	T::same( 'seo_suite_forbidden', code( $r ), 'background apply refused' );
+	T::same( 'Old alt', T::$meta[7]['_wp_attachment_image_alt'], 'nothing written' );
+	Applier::apply( $id, array( 'alt:7', 'alt:8' ), array( 'alt:7' => 'Edited alt' ) );
+	T::same( 'Edited alt', get_post_meta( 7, '_wp_attachment_image_alt' ), 'the edited text is saved' );
+	T::same( array( 'pending', 'applied', 'pending', 'rejected' ), array( state( $id, 0 ), state( $id, 1 ), state( $id, 2 ), state( $id, 3 ) ), 'only the accepted fields; another image key is refused' );
+	T::same( 'img7', get_post( 7 )->post_title, 'title untouched until accepted' );
+	T::$posts[7]['post_title'] = 'Typed meanwhile';
+	unset( $GLOBALS['post_cache'][7] );
+	Applier::apply( $id, array( 'post:post_title' ) );
+	T::same( array( 'stale', 'Typed meanwhile' ), array( state( $id, 0 ), get_post( 7 )->post_title ), 'a text changed meanwhile is not overwritten' );
+	Applier::apply( $id, array( 'post:post_title' ), array(), true );
+	T::same( 'Red chair', get_post( 7 )->post_title, 'accept anyway' );
+	Applier::reject( $id, array( 'post:post_excerpt' ) );
+	T::same( 'rejected', state( $id, 2 ), 'rejected one by one' );
+	Applier::revert( $id );
+	T::same( array( 'Typed meanwhile', 'Old alt' ), array( get_post( 7 )->post_title, get_post_meta( 7, '_wp_attachment_image_alt' ) ), 'take back' );
+};
+$tests['image texts: never applied by the queue, the safe-apply or a batch'] = static function () {
+	$q = file_get_contents( SEO_SUITE_DIR . 'includes/ai/class-queue.php' );
+	T::same( 1, substr_count( $q, "Applier::apply( \$id, \$keys, array(), false, true )" ), 'one automatic apply in the queue' );
+	T::ok( false !== strpos( $q, "if ( 'review' !== \$mode && 'post' === \$type ) {" ), 'and only for pages' );
+	$c = file_get_contents( SEO_SUITE_DIR . 'includes/rest/class-ai-controller.php' );
+	T::ok( false !== strpos( $c, "if ( 'image' === Queue::type( \$row ) ) {\n\t\t\t\tcontinue;" ) || false !== strpos( $c, "if ( 'image' === Queue::type( \$row ) ) {\r\n\t\t\t\tcontinue;" ), 'safe apply skips images' );
+	$s = file_get_contents( SEO_SUITE_DIR . 'includes/ai/class-store.php' );
+	T::ok( false === strpos( $s, "'image'" ) || false !== strpos( $s, 'BATCHABLE' ), 'batch stays for pages' );
+	$m = file_get_contents( SEO_SUITE_DIR . 'includes/ai/class-media.php' );
+	T::same( 0, preg_match( '/Applier::apply|update_post_meta|wp_update_post/', $m ), 'the media screens never write texts themselves' );
+};
+$tests['image texts: inline copy is sent and not counted as text'] = static function () {
+	$opts = array( 'json' => true, 'images' => array( array( 'id' => 7, 'data' => base64_encode( str_repeat( 'x', 3000 ) ), 'mime' => 'image/jpeg' ) ) );
+	T::$http = array( claude( '{}' ) );
+	( new Provider_Anthropic( 'k', 'claude-sonnet-5-5' ) )->complete( 's', 'u', $opts );
+	$src = T::$requests[0]['body']['messages'][0]['content'][1]['source'];
+	T::same( array( 'base64', 'image/jpeg' ), array( $src['type'], $src['media_type'] ), 'claude inline image' );
+	T::same( '', trim( Budget::text( $src ) ), 'claude bytes not counted as words' );
+	T::$http = array( array( 200, array( 'status' => 'completed', 'output' => array( array( 'type' => 'message', 'content' => array( array( 'type' => 'output_text', 'text' => '{}' ) ) ) ) ) ) );
+	( new Provider_Openai( 'k', 'gpt-5-mini' ) )->complete( 's', 'u', $opts );
+	$url = T::$requests[1]['body']['input'][0]['content'][1]['image_url'];
+	T::same( 0, strpos( $url, 'data:image/jpeg;base64,' ), 'openai inline image' );
+	T::same( '', trim( Budget::text( array( $url ) ) ), 'openai bytes not counted as words' );
+};
+$tests['image texts: switched off or no vision means no request'] = static function () {
+	anthropic( array( 'f_media' => true ) );
+	image_file( 7 );
+	Gate::stop( true );
+	T::same( 'seo_suite_ai_stopped', code( SEO_Suite\AI\Image_Agent::suggest( 7 ) ), 'off' );
+	T::same( 'seo_suite_ai_stopped', code( SEO_Suite\AI\Image_Agent::enqueue_many( array( 7 ) ) ), 'bulk off' );
+	Gate::stop( false );
+	T::settings( array( 'provider' => 'anthropic', 'anthropic_model' => 'claude-sonnet-5-5' ) );
+	T::same( 'seo_suite_ai_media_off', code( SEO_Suite\AI\Image_Agent::suggest( 7 ) ), 'feature off' );
+	T::same( 0, count( T::$requests ), 'nothing sent' );
+};
+
 $tests['no request leaves the plugin around the gate'] = static function () {
 	$ok   = array( 'class-provider.php', 'class-keyword-data.php' );
 	$hits = array();

@@ -55,7 +55,10 @@
 | "The daily / monthly AI budget ($…) has no room for this request…" | The highest possible cost does not fit. Wait or raise it |
 | "The rest of the AI budget is kept for manual work." | Background stopped at 80%; normal |
 | "This task could cost $…, more than its limit…" | Raise *Limit per task* or use a cheaper model |
-| "All AI requests are stopped…" | Somebody pressed Stop: Dashboard › **Allow AI requests again** |
+| "The AI Agent is switched off…" | An administrator switched it off: AI Agent › Settings › **Switch the AI Agent on** |
+| "The chosen AI provider cannot look at images…" | For image texts choose Claude or OpenAI with a model that can see images |
+| "This server cannot make a smaller copy of the image…" | Choose *Send a link to the image*, or ask your host for the GD or Imagick extension |
+| "AI image texts are switched off…" | AI Agent › Settings › What the agent may change › *AI image texts* |
 | "Background AI work is paused by an administrator." | Dashboard; only the button lifts it |
 | "Another AI task is running…" | One task at a time. If a process crashed, the place is free again after a few minutes |
 | "That was very quick…" | A few seconds between two requests of one person |

@@ -30,7 +30,7 @@ final class Provider_Openai extends Provider {
 			}
 			$parts[] = array(
 				'type'      => 'input_image',
-				'image_url' => $img['url'],
+				'image_url' => '' === $img['url'] ? 'data:' . $img['mime'] . ';base64,' . $img['data'] : $img['url'],
 			);
 		}
 		$parts[] = array(

@@ -123,7 +123,7 @@ final class Urls {
 
 	/** Public address of an object, '' when it has none. */
 	public static function of( $type, $id ) {
-		if ( 'post' === $type ) {
+		if ( 'post' === $type || 'image' === $type ) {
 			$u = get_permalink( (int) $id );
 			return $u ? (string) $u : '';
 		}
@@ -138,9 +138,9 @@ final class Urls {
 	/** @return array{title:string,url:string,edit:string,kind:string} */
 	public static function describe( $type, $id ) {
 		$out = array( 'title' => __( '(deleted)', 'seo-suite' ), 'url' => self::of( $type, $id ), 'edit' => '', 'kind' => $type );
-		if ( 'post' === $type && get_post( $id ) ) {
+		if ( ( 'post' === $type || 'image' === $type ) && get_post( $id ) ) {
 			$out['title'] = wp_strip_all_tags( get_the_title( $id ) );
-			$out['kind']  = get_post_type( $id );
+			$out['kind']  = 'image' === $type ? 'image' : get_post_type( $id );
 			$out['edit']  = current_user_can( 'edit_post', $id ) ? (string) get_edit_post_link( $id, 'raw' ) : '';
 		} elseif ( 'term' === $type ) {
 			$t = get_term( (int) $id );
@@ -160,6 +160,6 @@ final class Urls {
 		if ( 'term' === $type ) {
 			return current_user_can( 'edit_term', (int) $id );
 		}
-		return 'post' === $type && current_user_can( 'edit_post', (int) $id );
+		return ( 'post' === $type || 'image' === $type ) && current_user_can( 'edit_post', (int) $id );
 	}
 }

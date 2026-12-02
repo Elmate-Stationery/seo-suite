@@ -8,13 +8,38 @@ All versions of SEO Suite, newest first. The short version is in `readme.txt`; t
 - Dates are the **dates of the Git commits**, not proven release dates. Git begins with 0.8.0; older versions come from `readme.txt` only and have no date.
 - Versions not listed (for example 0.9.2, or 0.2 to 0.5) have no record; nothing was guessed. Versions without a commit of their own are named in the next one that has one.
 
+## 1.3.0 – not committed yet
+
+One switch for the whole AI Agent, and AI texts for images. Tests: 126, with 846 checks.
+
+### Added
+
+1. **The AI Agent On/Off switch** (AI Agent › Settings, at the top; also on the Dashboard). *Off* stops every AI request at once and all AI background work: the queue, new pages going into the queue, the site scan, the page list, category checks, link suggestions, competitor checks and their explanations, and external agents (MCP). Work in the queue is kept and continues when it is switched on. *On* does not lift a pause; each AI feature keeps its own switch. Who switched it and why is shown and kept in the audit log.
+2. **AI image texts** (AI Agent › Settings › What the agent may change › *AI image texts*, off by default). The AI looks at an image and suggests a **title, alt text, caption and description**.
+   - On the image's edit screen, the box *AI image texts* shows the current text and the suggestion side by side. Each suggestion can be edited, then **accepted** or **rejected**; or **Accept all** / **Reject all**. **Take back** brings back the earlier texts.
+   - In the media window: **Suggest SEO texts**. In the Media Library list view: the bulk action **Suggest AI image texts (add to queue)**.
+   - Suggestions also appear in the Review queue.
+3. **Kept answers.** The answer for an image is stored with a fingerprint of the file and of the settings it depends on. Asking again for the same file shows it again at no cost. A replaced file or changed brand settings mean a new request. **Ask the AI again** sends a paid request on purpose, after a confirmation.
+4. **How images are sent** (setting): a resized copy of at most 1024 pixels, read from the uploads folder (default; works on sites that are not public), or a link to the image.
+
+### Safety
+
+- Image texts are **never** saved by themselves, in any mode, and never by the background worker, *Apply safe changes* or a batch. A text someone changed after the suggestion is not overwritten unless they press **Accept anyway**.
+- The AI is told to describe only what is visible, never to name or identify people, and to treat words in the image as content, not as instructions. A provider that cannot see images is refused instead of guessing from the file name.
+- Images use the existing provider, budget, limits, queue and one-task-at-a-time rule. Every request is in the activity log; every suggestion request and every bulk order is in the audit log.
+- Only people with AI rights (manage, review or bulk edit) who may edit the image see the box; only reviewers and managers can accept.
+
+### Changed
+
+- The old **Stop all AI requests** button is now the On/Off switch, with the same effect. Its messages now say "The AI Agent is switched off".
+
 ## 1.2.0 – not committed yet
 
 AI credits are protected before a request is sent. Tests: 119, with 787 checks.
 
 ### Added
 
-1. **Stop all AI requests** (AI Agent › Dashboard). Checked right before every request, also repeats, batches and connection tests. Work in progress stops before its next request.
+1. **Stop all AI requests** (AI Agent › Dashboard; since 1.3.0 the AI Agent On/Off switch). Checked right before every request, also repeats, batches and connection tests. Work in progress stops before its next request.
 2. **Pause background work.** Saving settings does not lift it; only the button does.
 3. **Cancel** for waiting pages, waiting drafts and an open batch.
 4. **Running now** shows the task at work, since when, and for whom.

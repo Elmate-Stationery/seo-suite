@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 
 All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
@@ -28,6 +28,11 @@ All-in-one SEO toolkit for WordPress. All data lives in tables prefixed seo_.
 * MCP server, so an AI assistant can read SEO data and propose changes for approval
 
 == Changelog ==
+
+= 1.3.0 =
+* New: one On/Off switch for the whole AI Agent (AI Agent > Settings, top). Off stops every AI request and all AI background work; queued work waits. When it is on, each AI feature keeps its own switch.
+* New: AI image texts. The AI looks at an image in the Media Library and suggests its title, alt text, caption and description. You edit, accept or reject each one on the image, or accept all. Nothing is saved without you, and nothing is ever applied by itself.
+* The answer for an image is kept, so asking again for the same file costs nothing. Images go through the same queue, limits, budget and one-task-at-a-time rule as pages.
 
 = 1.2.0 =
 * New: spending limits that hold before a request is sent: $1 a day, $10 a month and $0.25 per task by default, plus 20 requests a day. The highest possible cost is reserved first and replaced by the real one.

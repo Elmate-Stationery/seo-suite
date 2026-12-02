@@ -36,7 +36,7 @@ final class Learning {
 			array(
 				'decision'    => $decision,
 				'kind'        => $kind,
-				'field'       => mb_substr( self::field( $field ), 0, 24 ),
+				'field'       => mb_substr( self::field( $field, $type ), 0, 24 ),
 				'object_type' => substr( (string) $type, 0, 8 ),
 				'object_id'   => (int) $id,
 				'before_v'    => mb_substr( (string) $before, 0, 600 ),
@@ -48,9 +48,13 @@ final class Learning {
 		);
 	}
 
+	/** Image texts of the Media Library, kept apart from the same fields of pages. */
+	const IMAGE_FIELDS = array( 'post:post_title' => 'img:title', 'alt' => 'img:alt', 'post:post_excerpt' => 'img:caption', 'post:post_content' => 'img:description' );
+
 	/** alt:12 and alt:13 are the same kind of text. */
-	public static function field( $key ) {
-		return 0 === strpos( (string) $key, 'alt:' ) ? 'alt' : (string) $key;
+	public static function field( $key, $type = 'post' ) {
+		$key = 0 === strpos( (string) $key, 'alt:' ) ? 'alt' : (string) $key;
+		return 'image' === $type && isset( self::IMAGE_FIELDS[ $key ] ) ? self::IMAGE_FIELDS[ $key ] : $key;
 	}
 
 	public static function applied( $type, $id, $items, $ctx = array() ) {

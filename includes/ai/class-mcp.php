@@ -46,7 +46,11 @@ final class Mcp {
 		if ( ! Settings::get( 'enable_mcp' ) ) {
 			return new \WP_Error( 'seo_suite_mcp_off', __( 'The agent endpoint is switched off in the AI Agent settings.', 'seo-suite' ), array( 'status' => 403 ) );
 		}
-		return current_user_can( Capabilities::MANAGE ) ? true : new \WP_Error( 'rest_forbidden', __( 'Authentication required.', 'seo-suite' ), array( 'status' => 401 ) );
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
+			return new \WP_Error( 'rest_forbidden', __( 'Authentication required.', 'seo-suite' ), array( 'status' => 401 ) );
+		}
+		$off = Gate::check();
+		return $off ? $off : true;
 	}
 
 	private static function rpc( $id, array $payload ) {

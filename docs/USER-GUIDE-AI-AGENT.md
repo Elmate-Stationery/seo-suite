@@ -104,11 +104,15 @@ You may see only Review queue, Content and Links. That depends on your role.
 | Observed phrase | Words seen on a page, not search volume |
 | Index | Google's store. Only pages in it can be found |
 
+## Image texts
+
+With *AI image texts* switched on, open an image in the Media Library and press **Suggest texts** in the box *AI image texts*. You get a title, alt text, caption and description. Edit them, then accept or reject each one, or all at once. Nothing is saved without you. More: [Image texts](08-ai-agent-features.md#811-image-texts-media-library).
+
 ## What does it cost?
 
 Each page is usually one request, sometimes two or three. These need **no** AI: content list, links, competitors (reading), Search Console, indexing, alerts and reports. The Dashboard shows use and limits. At 80% of a limit, background work stops so that people can go on.
 
-The most a request may cost is checked **before** it is sent; what does not fit is not sent. One AI task runs at a time. In a hurry: **Stop all AI requests** on the Dashboard. More: [Cost control](07-ai-agent-setup.md#76-cost-control).
+The most a request may cost is checked **before** it is sent; what does not fit is not sent. One AI task runs at a time. In a hurry: switch the AI Agent **off** (AI Agent › Settings, at the top). More: [Cost control](07-ai-agent-setup.md#76-cost-control).
 
 ## A simple routine
 
@@ -125,7 +129,7 @@ The most a request may cost is checked **before** it is sent; what does not fit 
 | "Connect an AI provider first" | Ask the administrator for a key |
 | Limit or budget reached | Wait, or ask to raise it |
 | "Another AI task is running" | Wait until it is finished |
-| All AI requests are stopped | An administrator starts them again on the Dashboard |
+| The AI Agent is switched off | An administrator switches it on under AI Agent › Settings |
 | "The answer got lost…" | It is not repeated by itself; queue the page again if you want |
 | Queue paused | Read the notice, then **Resume now** |
 | No suggestion for a page | It is hidden, protected, resting or nearly empty; the reason is shown |

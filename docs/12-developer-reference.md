@@ -55,6 +55,8 @@ Plain PHP 7.4+, no Composer, no build step. Namespace `SEO_Suite`; `SEO_Suite\AI
 | Schema | `schema_page`, `schema_article` |
 | Scores | `seo_score`, `readability_score`, `inclusive_score`, `title_score`, `desc_score` |
 
+Image meta: `_seo_suite_ai_image` holds the kept AI answer for an image (file fingerprint, settings fingerprint, model, time, texts). AI proposals for images have `object_type` `image`.
+
 User meta: `_seo_u_facebook`, `_seo_u_twitter`, `_seo_u_instagram`, `_seo_u_linkedin`, and the author fields.
 
 **Tables** (`{prefix}seo_…`, 42; database version 10):
@@ -97,6 +99,8 @@ Base: `/wp-json/seo-suite/v1/`. Cookie login with REST nonce, or Application Pas
 | `editor/keyphrase-usage`, `editor/insights` | Editing posts |
 | `ai/preview`, `ai/chat` | Editing that page |
 | `ai/proposals`, `ai/proposals/{id}/apply\|reject\|revert` | `seo_manage_options` or `seo_review_content` |
+| `ai/images/{id}` (GET), `ai/images/{id}/suggest` (`again`) | `seo_manage_options`, `seo_review_content` or `seo_bulk_edit`, and editing that image |
+| `ai/images/enqueue` (`ids`, at most 200) | `seo_bulk_edit` |
 | `ai/status`, `ai/settings`, `ai/test`, `ai/scan`, `ai/estimate`, `ai/queue/run`, `ai/queue/resume`, `ai/queue/cancel` (`what`: `suggestions`, `drafts`, `batch`), `ai/stop`, `ai/pause`, `ai/proposals/{id}/requeue`, `ai/apply-safe`, `ai/log`, `ai/research/keywords`, `ai/research/competitors` | `seo_manage_options` |
 | `ai/insights/` + `gsc-test`, `opportunities`, `decay`, `cannibalization`, `queue`, `links`, `faq`, `redirects`, `redirects/apply`, `ab`, `ab/start`, `ab/finish` | `seo_manage_options` |
 | `assistant/ask`, `assistant/act`, `memory`, `memory/suggest`, `memory/{id}`, `memory/{id}/delete`, `learning`, `learning/clear`, `visibility`, `visibility/questions`, `visibility/questions/{id}/check\|delete`, `clicks`, `clicks/clear` | `seo_manage_options` |
@@ -151,7 +155,7 @@ add_filter( 'seo_suite_allowed_query_vars', function ( $vars ) {
 php tests/run.php
 ```
 
-119 tests with 787 checks (1.2.0). They need no WordPress, database, network or key, because WordPress is replaced by stubs (`tests/stubs.php`). They do not prove behaviour on a real site.
+126 tests with 846 checks (1.3.0). They need no WordPress, database, network or key, because WordPress is replaced by stubs (`tests/stubs.php`). They do not prove behaviour on a real site.
 
 ## 12.9 Releasing a version
 

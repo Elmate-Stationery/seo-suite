@@ -41,8 +41,8 @@ final class Alerts {
 		if ( $stop ) {
 			$alerts[] = array(
 				'level'        => 'error',
-				'title'        => __( 'All AI requests are stopped', 'seo-suite' ),
-				'message'      => '' !== $stop['why'] ? $stop['why'] : __( 'An administrator pressed Stop. Nothing is sent to the AI until it is started again.', 'seo-suite' ),
+				'title'        => __( 'The AI Agent is switched off', 'seo-suite' ),
+				'message'      => '' !== $stop['why'] ? $stop['why'] : __( 'An administrator switched it off. No AI request is sent and no AI background work runs until it is switched on again.', 'seo-suite' ),
 				'action_label' => __( 'Open AI Agent', 'seo-suite' ),
 				'action_url'   => Menu::url( 'ai-agent' ),
 			);

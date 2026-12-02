@@ -43,7 +43,11 @@ final class Provider_Anthropic extends Provider {
 			}
 			$content[] = array(
 				'type'   => 'image',
-				'source' => array(
+				'source' => '' === $img['url'] ? array(
+					'type'       => 'base64',
+					'media_type' => $img['mime'],
+					'data'       => $img['data'],
+				) : array(
 					'type' => 'url',
 					'url'  => $img['url'],
 				),

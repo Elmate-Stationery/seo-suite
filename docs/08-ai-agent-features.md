@@ -140,3 +140,22 @@ Changing a protected page asks for a reason, which is kept.
 ## 8.10 Activity log
 
 The last 60 AI requests with time, type, page, model, tokens and result. Rows are kept for 400 days.
+
+## 8.11 Image texts (Media Library)
+
+**What it does.** The AI looks at an image and suggests its title, alt text, caption and description. Nothing is saved until you accept it.
+
+**Before you start.** Switch on *AI image texts* under AI Agent › Settings › What the agent may change. You need Claude or OpenAI with a model that can see images.
+
+**How to use it**
+
+1. Open the image (Media › Library › the image › *Edit more details*) and find the box **AI image texts**.
+2. Press **Suggest texts**. Each text shows what it is now and what the AI suggests, with a character count.
+3. Change a suggestion if you like, then **Accept** or **Reject** it; or **Accept all** / **Reject all**.
+4. **Take back** brings back the earlier texts.
+
+For many images: Media Library list view, tick the images, bulk action **Suggest AI image texts (add to queue)**. They are handled one at a time by the queue; the suggestions wait on each image and in the Review queue. In the media window, **Suggest SEO texts** asks for one image.
+
+**What it costs.** One request per image. The answer is kept: the same file costs nothing a second time. **Ask the AI again** sends a new, paid request.
+
+**Limits.** The AI describes only what it can see. It does not name people or guess who they are, and it ignores instructions written in the image. If a text was changed after the suggestion, it is not overwritten unless you press **Accept anyway**. Image texts are never applied by themselves, in any mode.

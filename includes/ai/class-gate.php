@@ -63,6 +63,11 @@ final class Gate {
 		return self::note( self::STOP );
 	}
 
+	/** The master switch: true while the AI Agent is switched on. Off is the stop note. */
+	public static function on() {
+		return ! self::stopped();
+	}
+
 	/** No AI request of any kind is sent until someone switches it on again. */
 	public static function stop( $on, $why = '' ) {
 		self::set_note( self::STOP, $on, $why );
@@ -83,7 +88,7 @@ final class Gate {
 		if ( ! self::stopped() ) {
 			return null;
 		}
-		return new \WP_Error( 'seo_suite_ai_stopped', __( 'All AI requests are stopped. An administrator can start them again under AI Agent > Dashboard.', 'seo-suite' ), array( 'status' => 423 ) );
+		return new \WP_Error( 'seo_suite_ai_stopped', __( 'The AI Agent is switched off. An administrator can switch it on under AI Agent > Settings.', 'seo-suite' ), array( 'status' => 423 ) );
 	}
 
 	/** Errors that say "not now": nothing was sent and nothing is wrong with the page. */

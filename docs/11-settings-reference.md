@@ -389,6 +389,8 @@ Choose an AI provider. Keys are stored encrypted and are never included in setti
 | Image alt text (featured, gallery and in-content images) | On | May be suggested. |
 | Page / product title (H1) | Off | Changes what visitors see. Keep this on review. |
 | Excerpt / product short description | Off | May be suggested; always reviewed. |
+| AI image texts (Media Library) | Off | The AI looks at an image and suggests its title, alt text, caption and description. Nothing is saved until you accept it on the image. Needs a provider that can see images (Claude or OpenAI). |
+| How images are sent for image texts | Send a resized copy (recommended) | A copy of at most 1024 pixels is read from this site and sent with the request; works on sites that are not public and costs fewer tokens. A link lets the provider download the image itself, so the site must be publicly reachable. |
 | Product description (WooCommerce, classic editor content only) | Off | Block-editor, page-builder and shortcode content is never rewritten. |
 | Content types the agent may work on | post, page, product | Only these types are scanned or queued. |
 

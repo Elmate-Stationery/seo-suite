@@ -98,7 +98,10 @@ abstract class Provider {
 		$out = array();
 		foreach ( (array) ( isset( $opts['images'] ) ? $opts['images'] : array() ) as $img ) {
 			$img = is_array( $img ) ? $img : array( 'url' => $img );
-			if ( ! empty( $img['url'] ) ) {
+			if ( ! empty( $img['data'] ) && ! empty( $img['mime'] ) ) {
+				// A copy read from this site's own files, sent inline: the service never fetches anything from the site.
+				$out[] = array( 'id' => isset( $img['id'] ) ? (int) $img['id'] : 0, 'url' => '', 'data' => (string) $img['data'], 'mime' => (string) $img['mime'] );
+			} elseif ( ! empty( $img['url'] ) ) {
 				$out[] = array( 'id' => isset( $img['id'] ) ? (int) $img['id'] : 0, 'url' => (string) $img['url'] );
 			}
 		}

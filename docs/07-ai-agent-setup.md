@@ -62,6 +62,7 @@ A constant wins over a saved key. Saved keys are encrypted, never shown again, a
 |---|---|
 | Suggestions | Page title, address, SEO fields, up to 6000 characters of text (adjustable), image names and alt texts, product or category facts, your brand settings and active notes, recent review examples when learning is on |
 | Alt text with image viewing on | Image addresses |
+| Image texts (Media Library) | A resized copy of the image (at most 1024 pixels), or its address if you choose that; the file name, its current texts, site name, business, audience, and the title and keyphrase of the published page it belongs to |
 | Editor chat | The text in the editor and your message |
 | Drafts | The brief, its facts, and facts of the page |
 | Assistant | Your question and the stored figures needed for it |
@@ -87,7 +88,7 @@ Never automatic, in any mode: texts written by a person, social texts (since 1.0
 
 | Control | Where | Default |
 |---|---|---|
-| Stop all AI requests | Dashboard | not pressed |
+| The AI Agent On/Off switch | Settings (top), also on the Dashboard | On |
 | Pause background work | Dashboard | not pressed |
 | AI tasks at the same time | Automation | 1 (at most 3) |
 | AI requests per day | Automation | 20 (every attempt counts) |
@@ -115,6 +116,8 @@ Never automatic, in any mode: texts written by a person, social texts (since 1.0
 - All times are UTC.
 
 Amounts are calculated from list prices. Your provider's bill decides, so also set a hard limit in your provider account.
+
+**Switching the AI Agent off** stops every AI request at once, and all AI background work: the queue, the site scan, the page list, category checks, link suggestions and competitor checks. Work in the queue is kept and continues when it is switched on. Switching it on does not lift *Pause background work*.
 
 ## 7.7 Second provider (fallback)
 

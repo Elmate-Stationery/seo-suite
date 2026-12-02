@@ -159,6 +159,9 @@ final class Queue {
 	}
 
 	public function on_transition( $new, $old, $post ) {
+		if ( \SEO_Suite\AI\Gate::stopped() ) {
+			return;
+		}
 		if ( Applier::$busy || 'publish' !== $new || 'publish' === $old ) {
 			return;
 		}
@@ -299,25 +302,11 @@ final class Queue {
 			if ( $stop ) {
 				break;
 			}
-			$got = Gate::acquire( 'page' );
-			if ( is_wp_error( $got ) ) {
+			$res = self::step( $row );
+			if ( is_wp_error( $res ) ) {
 				$out['busy']  = true;
-				$out['error'] = $got->get_error_message();
+				$out['error'] = $res->get_error_message();
 				break;
-			}
-			$id           = $row['id'];
-			Gate::$alive  = static function () use ( $id ) {
-				Store::touch( $id );
-			};
-			Budget::$mode = $row['run_mode'];
-			Budget::$task = 'row-' . $id;
-			try {
-				$res = self::run_row( $row );
-			} finally {
-				Budget::$mode = 'manual';
-				Budget::$task = '';
-				Gate::$alive  = null;
-				Gate::release();
 			}
 			if ( 'busy' === $res ) {
 				continue; // Another process took it.
@@ -351,6 +340,59 @@ final class Queue {
 		return $out;
 	}
 
+	/** Handle one row inside the shared place in line. @return string|\WP_Error Error when another task holds the place. */
+	private static function step( array $row ) {
+		$got = Gate::acquire( 'image' === self::type( $row ) ? 'image' : 'page' );
+		if ( is_wp_error( $got ) ) {
+			return $got;
+		}
+		$id           = $row['id'];
+		Gate::$alive  = static function () use ( $id ) {
+			Store::touch( $id );
+		};
+		Budget::$mode = $row['run_mode'];
+		Budget::$task = 'row-' . $id;
+		try {
+			return self::run_row( $row );
+		} finally {
+			Budget::$mode = 'manual';
+			Budget::$task = '';
+			Gate::$alive  = null;
+			Gate::release();
+		}
+	}
+
+	/**
+	 * Handle one queued row now, for a person who is waiting for it (an image). Same rules as the worker.
+	 *
+	 * @return string|\WP_Error ok|failed|skipped|limit|paused|busy, or why nothing was sent.
+	 */
+	public static function run_one( $id ) {
+		$row = Store::get( (int) $id );
+		if ( ! $row || 'queued' !== $row['status'] ) {
+			return 'busy';
+		}
+		$stop = self::barred();
+		if ( $stop ) {
+			return new \WP_Error( 'seo_suite_ai_stopped', $stop['message'], array( 'status' => 423 ) );
+		}
+		$res = self::step( $row );
+		if ( 'limit' === $res ) {
+			return new \WP_Error( 'seo_suite_ai_limit', self::$limit_text, array( 'status' => 429 ) );
+		}
+		if ( 'paused' === $res ) { // The service could not be reached or refused: say why instead of "waiting".
+			$p = self::paused();
+			return new \WP_Error( 'seo_suite_ai_paused', $p ? $p['message'] : __( 'The AI service did not answer. Please try again later.', 'seo-suite' ), array( 'status' => 503 ) );
+		}
+		return $res;
+	}
+
+	/** term, image or post. */
+	public static function type( array $row ) {
+		$t = isset( $row['object_type'] ) ? $row['object_type'] : 'post';
+		return in_array( $t, array( 'term', 'image' ), true ) ? $t : 'post';
+	}
+
 	/** What keeps the queue from running: everything stopped, or a pause. */
 	private static function barred() {
 		$e = Gate::check();
@@ -361,6 +403,9 @@ final class Queue {
 	private static $limit_text = '';
 
 	private static function fp( $id, $type ) {
+		if ( 'image' === $type ) {
+			return Image_Agent::fingerprint( $id );
+		}
 		return 'term' === $type ? \SEO_Suite\Content\Terms::fingerprint( $id ) : Fingerprint::of( $id );
 	}
 
@@ -370,14 +415,20 @@ final class Queue {
 		if ( ! is_array( $ctx ) ) {
 			return $ctx;
 		}
-		return self::finish( $row, $ctx, 'term' === $row['object_type'] ? Term_Agent::generate( $row['object_id'], $ctx['args'] ) : Optimizer::generate( $row['object_id'], $ctx['args'] ) );
+		$type = self::type( $row );
+		if ( 'image' === $type ) {
+			$res = Image_Agent::generate( $row['object_id'], $ctx['args'] );
+		} else {
+			$res = 'term' === $type ? Term_Agent::generate( $row['object_id'], $ctx['args'] ) : Optimizer::generate( $row['object_id'], $ctx['args'] );
+		}
+		return self::finish( $row, $ctx, $res );
 	}
 
 	/** Take a row and see whether it may be handled. @return array|string Context, or what happened instead. */
 	public static function ready( array $row ) {
 		$id      = $row['id'];
 		$post_id = $row['object_id'];
-		$type    = 'term' === $row['object_type'] ? 'term' : 'post';
+		$type    = self::type( $row );
 		$manual  = in_array( $row['run_mode'], array( 'manual', 'insight', 'mcp' ), true );
 
 		if ( ! Store::claim( $id ) ) {
@@ -407,7 +458,12 @@ final class Queue {
 			}
 		}
 
-		if ( 'term' === $type ? ! Term_Agent::allowed( $post_id ) : ! Optimizer::allowed( $post_id, $manual ) ) {
+		if ( 'image' === $type ) {
+			$ok = Image_Agent::allowed( $post_id );
+		} else {
+			$ok = 'term' === $type ? Term_Agent::allowed( $post_id ) : Optimizer::allowed( $post_id, $manual );
+		}
+		if ( ! $ok ) {
 			Store::update( $id, array( 'status' => 'skipped', 'note' => __( 'This content is not eligible (status, type, password or noindex).', 'seo-suite' ) ) );
 			return 'skipped';
 		}
@@ -423,6 +479,9 @@ final class Queue {
 		if ( ! empty( $row['payload']['keyword'] ) ) {
 			$args['keyword'] = (string) $row['payload']['keyword'];
 		}
+		if ( 'image' === $type ) {
+			$args = array( 'again' => ! empty( $row['payload']['again'] ), 'background' => ! $manual );
+		}
 		return array( 'args' => $args, 'fp' => $fp, 'job' => $job );
 	}
 
@@ -430,7 +489,7 @@ final class Queue {
 	public static function finish( array $row, array $ctx, $res ) {
 		$id      = $row['id'];
 		$post_id = $row['object_id'];
-		$type    = 'term' === $row['object_type'] ? 'term' : 'post';
+		$type    = self::type( $row );
 		$args    = $ctx['args'];
 		$fp      = $ctx['fp'];
 		$job     = $ctx['job'];
@@ -513,7 +572,7 @@ final class Queue {
 		);
 
 		$mode = (string) Settings::get( 'mode' );
-		if ( 'review' !== $mode && 'post' === $type ) { // Categories always wait for a person.
+		if ( 'review' !== $mode && 'post' === $type ) { // Categories and image texts always wait for a person.
 			$keys = array();
 			foreach ( $res['changes'] as $c ) {
 				// Page text and social text are never published without a person, in any mode.

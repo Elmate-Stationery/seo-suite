@@ -120,7 +120,7 @@
 			}
 			var waiting = n( 'queued' ) + n( 'running' );
 			if ( s.stop ) {
-				body.appendChild( note( __( 'All AI requests are stopped.' ) + ' ' + fmt( 'Pressed by %s on %s.', s.stop.name, new Date( s.stop.at * 1000 ).toLocaleString() ) + ( s.stop.why ? ' ' + s.stop.why : '' ), 'error' ) );
+				body.appendChild( note( __( 'The AI Agent is switched off.' ) + ' ' + fmt( 'Switched off by %s on %s.', s.stop.name, new Date( s.stop.at * 1000 ).toLocaleString() ) + ( s.stop.why ? ' ' + s.stop.why : '' ), 'error' ) );
 			}
 			( s.warn || [] ).forEach( function ( w ) {
 				var NAME = { requests: __( 'AI requests today' ), day: __( 'Budget per day' ), month: __( 'Budget per month' ) };
@@ -260,7 +260,7 @@
 
 	/** What runs now, and the buttons that stop it. */
 	function controls( s, waiting ) {
-		var TASK = { page: __( 'A page' ), draft: __( 'A draft' ), batch: __( 'Sending a batch' ), test: __( 'Connection test' ) };
+		var TASK = { page: __( 'A page' ), draft: __( 'A draft' ), batch: __( 'Sending a batch' ), test: __( 'Connection test' ), image: __( 'An image' ) };
 		var c = card( __( 'Running now' ) );
 		var msg = h( 'span', { 'class': 'seo-form__status', role: 'status', 'aria-live': 'polite' } );
 		function act( label, path, body, ask, cls ) {
@@ -280,7 +280,7 @@
 			c.appendChild( h( 'p', { 'class': 'seo-card__desc', text: s.batch.cancel ? fmt( 'A batch with %d pages is being cancelled. Pages that are already finished are still delivered and charged.', s.batch.pages ) : fmt( 'A batch with %d pages is at the service.', s.batch.pages ) } ) );
 		}
 		var row = h( 'div', { 'class': 'seo-ai-row' } );
-		row.appendChild( s.stop ? act( __( 'Allow AI requests again' ), 'ai/stop', { on: false }, '', 'seo-button--primary' ) : act( __( 'Stop all AI requests' ), 'ai/stop', { on: true }, __( 'Stop every AI request on this site, also those of other people? A request that was already sent cannot be taken back and is still charged.' ) ) );
+		row.appendChild( s.stop ? act( __( 'Switch the AI Agent on' ), 'ai/stop', { on: false }, '', 'seo-button--primary' ) : act( __( 'Switch the AI Agent off' ), 'ai/stop', { on: true }, __( 'Switch the AI Agent off for everyone on this site? No AI request is sent and no AI background work runs until it is switched on again. A request that was already sent cannot be taken back and is still charged.' ) ) );
 		if ( ! s.hold ) { row.appendChild( act( __( 'Pause background work' ), 'ai/pause', { on: true } ) ); } else { row.appendChild( act( __( 'Resume background work' ), 'ai/pause', { on: false } ) ); }
 		if ( waiting ) { row.appendChild( act( __( 'Cancel waiting suggestions' ), 'ai/queue/cancel', { what: 'suggestions' }, __( 'Take back every page that waits for the AI? Pages in work are finished.' ) ) ); }
 		if ( open ) { row.appendChild( act( __( 'Cancel waiting drafts' ), 'ai/queue/cancel', { what: 'drafts' }, __( 'Take back every draft that waits or is being written? A running draft stops before its next request.' ) ) ); }
@@ -695,6 +695,22 @@
 	var here = document.querySelector( '.seo-nav__link.is-active' );
 	var bar = here ? here.closest( '.seo-nav' ) : null;
 	if ( bar && bar.scrollWidth > bar.clientWidth ) { bar.scrollLeft = here.getBoundingClientRect().left - bar.getBoundingClientRect().left - 12; }
+
+	/* The master switch above the settings: off stops every AI request and all AI background work. */
+	var master = document.querySelector( '[data-ai-master]' );
+	if ( master ) {
+		master.addEventListener( 'click', function () {
+			var on = master.getAttribute( 'data-ai-master' ) === 'off';
+			var why = document.querySelector( '[data-ai-master-why]' );
+			var st = document.querySelector( '[data-ai-master-status]' );
+			if ( on && ! window.confirm( __( 'Switch the AI Agent off for everyone on this site? No AI request is sent and no AI background work runs until it is switched on again. A request that was already sent cannot be taken back and is still charged.' ) ) ) { return; }
+			busy( master, true );
+			api( 'ai/stop', 'POST', { on: on, reason: why ? why.value : '' } ).then( function () {
+				statusEl( st, on ? __( 'Switched off' ) : __( 'Switched on' ), 'ok' );
+				window.setTimeout( function () { window.location.reload(); }, 500 );
+			} ).catch( function ( err ) { statusEl( st, err.message, 'error' ); busy( master, false ); } );
+		} );
+	}
 
 	var settingsForm = document.querySelector( '[data-ai-settings]' );
 	if ( settingsForm ) {

@@ -1031,3 +1031,18 @@
 		transition: none;
 	}
 }
+
+/* Master switch above the AI Agent settings. */
+.wrap.seo-wrap .seo-ai-master {
+	border-left: 4px solid var(--leaf);
+}
+
+.wrap.seo-wrap .seo-ai-master.is-off {
+	border-left-color: var(--brick);
+	background: var(--brick-soft);
+}
+
+.wrap.seo-wrap .seo-ai-master .seo-ai-row {
+	align-items: center;
+	gap: 8px;
+}

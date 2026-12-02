@@ -174,6 +174,9 @@ final class Links {
 	/** Daily: look for places that already mention a page that needs links. */
 	public static function suggest( $limit = self::TARGETS ) {
 		global $wpdb;
+		if ( \SEO_Suite\AI\Gate::stopped() ) {
+			return 0;
+		}
 		if ( ! Options::enabled( 'enable_text_link_counter' ) || Link_Check::indexing() ) {
 			return 0;
 		}

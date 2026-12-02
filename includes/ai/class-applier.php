@@ -28,7 +28,10 @@ final class Applier {
 	}
 
 	/** Allowed write targets. */
-	private static function valid_key( $key, $type = 'post' ) {
+	private static function valid_key( $key, $type = 'post', $id = 0 ) {
+		if ( 'image' === $type ) { // The four texts of one Media Library image, and nothing else.
+			return (bool) preg_match( '/^post:(post_title|post_excerpt|post_content)$/', $key ) || 'alt:' . (int) $id === $key;
+		}
 		if ( 'term' === $type ) {
 			return (bool) preg_match( '/^meta:(title|metadesc|focuskw|og_title|og_desc)$/', $key );
 		}
@@ -268,7 +271,7 @@ final class Applier {
 	}
 
 	private static function type( array $row ) {
-		return 'term' === $row['object_type'] ? 'term' : 'post';
+		return Queue::type( $row );
 	}
 
 	private static function can( $type, $id ) {
@@ -276,6 +279,9 @@ final class Applier {
 	}
 
 	private static function fp( $type, $id ) {
+		if ( 'image' === $type ) {
+			return Image_Agent::fingerprint( $id );
+		}
 		return 'term' === $type ? \SEO_Suite\Content\Terms::fingerprint( $id ) : Fingerprint::of( $id );
 	}
 
@@ -314,6 +320,9 @@ final class Applier {
 		}
 		$post_id = $row['object_id'];
 		$type    = self::type( $row );
+		if ( $trusted && 'image' === $type ) { // Image texts are only ever saved by a person who accepted them.
+			return new \WP_Error( 'seo_suite_forbidden', __( 'Image texts are only saved after a person accepts them.', 'seo-suite' ), array( 'status' => 403 ) );
+		}
 		if ( ! $trusted && ! self::can( $type, $post_id ) ) {
 			return new \WP_Error( 'seo_suite_forbidden', __( 'You cannot edit this content.', 'seo-suite' ), array( 'status' => 403 ) );
 		}
@@ -341,7 +350,7 @@ final class Applier {
 			if ( ! in_array( $item['status'], $open, true ) || ( null !== $keys && ! in_array( $item['key'], (array) $keys, true ) ) ) {
 				continue;
 			}
-			if ( ! self::valid_key( $item['key'], $type ) ) {
+			if ( ! self::valid_key( $item['key'], $type, $post_id ) ) {
 				$items[ $n ]['status'] = 'rejected';
 				continue;
 			}
@@ -375,7 +384,8 @@ final class Applier {
 				$items[ $n ]['old'] = $current;
 			}
 			// Protected pages and pages whose last change is still being measured wait, or need a reason.
-			$hold = apply_filters( 'seo_suite_ai_hold', null, $type, $post_id, $item['key'], '' === trim( $current ), $id );
+			// Image texts do not move rankings of a page, so they are not held for a measurement.
+			$hold = 'image' === $type ? null : apply_filters( 'seo_suite_ai_hold', null, $type, $post_id, $item['key'], '' === trim( $current ), $id );
 			if ( $hold && '' === $reason ) {
 				$items[ $n ]['held'] = $hold;
 				continue;
@@ -394,7 +404,7 @@ final class Applier {
 			$items[ $n ]['own']    = Ownership::state( $item['key'], $post_id, $current, $type );
 			unset( $items[ $n ]['why'] );
 			Ownership::mark( $item['key'], $post_id, $stored, $new !== $item['new'] ? 'human' : 'ai', $type );
-			if ( 0 === strpos( $item['key'], 'alt:' ) ) {
+			if ( 'image' !== $type && 0 === strpos( $item['key'], 'alt:' ) ) {
 				$alts[ (int) substr( $item['key'], 4 ) ] = array( array( '', $current ), $stored );
 			}
 			$done_now[] = array_merge( $items[ $n ], array( 'old' => $current ) );
@@ -417,14 +427,16 @@ final class Applier {
 
 		$payload = array_merge( $row['payload'], array( 'items' => $items ) );
 		if ( $applied ) {
-			self::refresh( $post_id, $type );
+			if ( 'image' !== $type ) {
+				self::refresh( $post_id, $type );
+			}
 			self::fresh( $post_id, '', $type );
 			$payload['fp'] = self::fp( $type, $post_id ); // Our own change is not an outside edit.
-			$checks        = apply_filters( 'seo_suite_ai_checks', array(), $type, $post_id, $done_now );
+			$checks        = 'image' === $type ? array() : apply_filters( 'seo_suite_ai_checks', array(), $type, $post_id, $done_now );
 			if ( $checks ) {
 				$payload['checks'] = $checks;
 			}
-			do_action( 'seo_suite_ai_applied', $type, $post_id, $done_now, array( 'proposal' => $id, 'override' => $overrode ? $reason : '', 'reason' => isset( $row['payload']['rationale'] ) ? $row['payload']['rationale'] : '', 'auto' => $trusted ) );
+			do_action( 'seo_suite_ai_applied', $type, $post_id, $done_now, array( 'proposal' => $id, 'override' => $overrode ? $reason : '', 'reason' => isset( $row['payload']['rationale'] ) ? $row['payload']['rationale'] : '', 'auto' => $trusted ) + ( 'image' === $type ? array( 'strategy' => 'minor' ) : array() ) );
 		}
 		$status = self::final_status( $items );
 		if ( 'pending' === $status && 'outdated' === $row['status'] ) {
@@ -486,7 +498,7 @@ final class Applier {
 		$reverted = 0;
 		$alts     = array();
 		foreach ( $items as $n => $item ) {
-			if ( 'applied' !== $item['status'] || ! self::valid_key( $item['key'], $type ) ) {
+			if ( 'applied' !== $item['status'] || ! self::valid_key( $item['key'], $type, $post_id ) ) {
 				continue;
 			}
 			self::fresh( $post_id, $item['key'], $type );
@@ -510,7 +522,9 @@ final class Applier {
 		}
 		self::sync_alts( $post_id, $alts );
 		if ( $reverted ) {
-			self::refresh( $post_id, $type );
+			if ( 'image' !== $type ) {
+				self::refresh( $post_id, $type );
+			}
 			do_action( 'seo_suite_ai_reverted', $type, $post_id, $id );
 		}
 		$left   = 0;

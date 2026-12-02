@@ -97,7 +97,32 @@ $badges = array( 'review' => array( $pending, __( 'waiting for review', 'seo-sui
 	$values = Settings::form();
 	$groups = Settings::groups();
 	$fields = Settings::fields();
+	$off    = \SEO_Suite\AI\Gate::stopped();
 	?>
+	<section class="seo-card seo-ai-master<?php echo $off ? ' is-off' : ' is-on'; ?>" data-ai-master-card>
+		<h2 class="seo-card__title"><?php echo $off ? esc_html__( 'The AI Agent is off', 'seo-suite' ) : esc_html__( 'The AI Agent is on', 'seo-suite' ); ?></h2>
+		<?php if ( $off ) : ?>
+			<?php
+			$by = $off['by'] ? get_userdata( (int) $off['by'] ) : false;
+			/* translators: 1: user name, 2: date and time */
+			$said = sprintf( __( 'Switched off by %1$s on %2$s.', 'seo-suite' ), $by ? $by->display_name : __( 'someone', 'seo-suite' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $off['at'] ) );
+			?>
+			<p class="seo-card__desc"><?php echo esc_html( $said . ( '' !== $off['why'] ? ' ' . $off['why'] : '' ) ); ?></p>
+			<p class="seo-card__desc"><?php esc_html_e( 'Nothing is sent to the AI: no suggestions, drafts, image texts, reports or questions, and none of its background work runs. Waiting work is kept. SEO Suite itself (titles you write, redirects, schema, sitemaps, Search Console) works as usual.', 'seo-suite' ); ?></p>
+		<?php else : ?>
+			<p class="seo-card__desc"><?php esc_html_e( 'Each AI feature below can be switched on or off on its own. Switching the AI Agent off stops all of them at once, including background work, until someone switches it on again.', 'seo-suite' ); ?></p>
+		<?php endif; ?>
+		<div class="seo-ai-row">
+			<?php if ( $off ) : ?>
+				<button type="button" class="seo-button seo-button--primary" data-ai-master="on"><?php esc_html_e( 'Switch the AI Agent on', 'seo-suite' ); ?></button>
+			<?php else : ?>
+				<label class="screen-reader-text" for="seo-ai-master-why"><?php esc_html_e( 'Reason (optional)', 'seo-suite' ); ?></label>
+				<input type="text" id="seo-ai-master-why" class="regular-text" maxlength="200" placeholder="<?php esc_attr_e( 'Reason (optional)', 'seo-suite' ); ?>" data-ai-master-why>
+				<button type="button" class="seo-button" data-ai-master="off"><?php esc_html_e( 'Switch the AI Agent off', 'seo-suite' ); ?></button>
+			<?php endif; ?>
+			<span class="seo-form__status" role="status" data-ai-master-status></span>
+		</div>
+	</section>
 	<section class="seo-card">
 		<h2 class="seo-card__title"><?php esc_html_e( 'AI Agent settings', 'seo-suite' ); ?></h2>
 		<p class="seo-card__desc"><?php esc_html_e( 'Page text is sent to the AI provider you choose. Only enable content types you are comfortable sending, and review the provider\'s data policy.', 'seo-suite' ); ?></p>

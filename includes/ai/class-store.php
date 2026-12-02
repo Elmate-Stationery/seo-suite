@@ -39,7 +39,7 @@ final class Store {
 		$wpdb->insert(
 			self::t( 'ai_proposals' ),
 			array(
-				'object_type' => 'term' === $type ? 'term' : 'post',
+				'object_type' => in_array( $type, array( 'term', 'image' ), true ) ? $type : 'post',
 				'object_id'   => (int) $object_id,
 				'status'      => $status,
 				'run_mode'    => $run_mode,
@@ -173,6 +173,15 @@ final class Store {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE object_type = %s AND object_id = %d AND status IN ('queued','running','pending') ORDER BY id ASC", $type, (int) $object_id ), ARRAY_A );
 		return array_map( array( __CLASS__, 'decode' ), (array) $rows );
+	}
+
+	/** The newest row of an object in any state, or null. */
+	public static function latest( $object_id, $type = 'post' ) {
+		global $wpdb;
+		$t = self::t( 'ai_proposals' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$t}` WHERE object_type = %s AND object_id = %d ORDER BY id DESC LIMIT 1", $type, (int) $object_id ), ARRAY_A );
+		return $row ? self::decode( $row ) : null;
 	}
 
 	/** The newest finished row of a page that is still inside its waiting time, or null. */

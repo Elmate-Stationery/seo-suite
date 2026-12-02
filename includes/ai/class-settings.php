@@ -57,6 +57,8 @@ final class Settings {
 			'f_page_title'     => false,
 			'f_excerpt'        => false,
 			'f_product_desc'   => false,
+			'f_media'          => false,
+			'image_send'       => 'copy',
 			'overwrite'        => 'improve',
 			'append_site_name' => true,
 			'mode'             => 'review',
@@ -171,6 +173,8 @@ final class Settings {
 			self::f( 'scope', 'f_image_alt', 'toggle', __( 'Image alt text (featured, gallery and in-content images)', 'seo-suite' ) ),
 			self::f( 'scope', 'f_page_title', 'toggle', __( 'Page / product title (H1)', 'seo-suite' ), __( 'Changes what visitors see. Keep this on review.', 'seo-suite' ) ),
 			self::f( 'scope', 'f_excerpt', 'toggle', __( 'Excerpt / product short description', 'seo-suite' ) ),
+			self::f( 'scope', 'f_media', 'toggle', __( 'AI image texts (Media Library)', 'seo-suite' ), __( 'The AI looks at an image in the Media Library and suggests its title, alt text, caption and description. Nothing is saved until you accept it on the image. Needs a provider that can see images (Claude or OpenAI).', 'seo-suite' ) ),
+			self::f( 'scope', 'image_send', 'select', __( 'How images are sent for image texts', 'seo-suite' ), __( 'A resized copy (at most 1024 pixels wide) is read from this site and sent with the request; it works on sites that are not public and costs fewer tokens. A link lets the provider download the image itself, so the site must be publicly reachable.', 'seo-suite' ), array( 'options' => array( 'copy' => __( 'Send a resized copy (recommended)', 'seo-suite' ), 'url' => __( 'Send a link to the image', 'seo-suite' ) ) ) ),
 			self::f( 'scope', 'f_product_desc', 'toggle', __( 'Product description (WooCommerce, classic editor content only)', 'seo-suite' ), __( 'Block-editor, page-builder and shortcode content is never rewritten.', 'seo-suite' ) ),
 
 			self::f( 'voice', 'language', 'text', __( 'Output language', 'seo-suite' ), __( 'Leave empty to write in the language of each page. Or type one, for example Bengali or English.', 'seo-suite' ) ),

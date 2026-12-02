@@ -33,6 +33,7 @@ final class Agent {
 			add_action( 'admin_notices', array( $this, 'bulk_notice' ) );
 			add_action( 'add_meta_boxes', array( 'SEO_Suite\AI\Metabox', 'add' ), 20 );
 			add_action( 'admin_enqueue_scripts', array( 'SEO_Suite\AI\Metabox', 'assets' ), 30 );
+			( new Media() )->register();
 		}
 	}
 

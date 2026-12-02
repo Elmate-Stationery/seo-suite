@@ -19,6 +19,7 @@ use SEO_Suite\AI\Secrets;
 use SEO_Suite\AI\Settings;
 use SEO_Suite\AI\Store;
 use SEO_Suite\AI\Term_Agent;
+use SEO_Suite\AI\Image_Agent;
 use SEO_Suite\Capabilities;
 use SEO_Suite\Content\Jobs;
 use SEO_Suite\Evidence\Audit;
@@ -77,6 +78,9 @@ final class AI_Controller {
 		$r( '/ai/research/competitors', 'POST', array( $this, 'competitors' ), $m );
 		$r( '/ai/enqueue', 'POST', array( $this, 'enqueue' ), array( $this, 'can_bulk' ) );
 		$r( '/ai/preview', 'POST', array( $this, 'preview' ), $u );
+		$r( '/ai/images/(?P<id>\d+)', 'GET', array( $this, 'image_state' ), array( $this, 'can_image' ) );
+		$r( '/ai/images/(?P<id>\d+)/suggest', 'POST', array( $this, 'image_suggest' ), array( $this, 'can_image' ) );
+		$r( '/ai/images/enqueue', 'POST', array( $this, 'image_enqueue' ), array( $this, 'can_bulk' ) );
 	}
 
 	public function can_bulk() {
@@ -306,12 +310,12 @@ final class AI_Controller {
 	/* Proposals --------------------------------------------------------------- */
 
 	private function present( array $row ) {
-		$what  = Urls::describe( 'term' === $row['object_type'] ? 'term' : 'post', $row['object_id'] );
+		$what  = Urls::describe( Queue::type( $row ), $row['object_id'] );
 		$items = isset( $row['payload']['items'] ) ? $row['payload']['items'] : array();
 		return array(
 			'id'         => $row['id'],
 			'post_id'    => $row['object_id'],
-			'object'     => 'term' === $row['object_type'] ? 'term' : 'post',
+			'object'     => Queue::type( $row ),
 			'title'      => $what['title'],
 			'type'       => $what['kind'],
 			'edit'       => $what['edit'],
@@ -387,13 +391,18 @@ final class AI_Controller {
 		if ( ! $row || ! in_array( $row['status'], array( 'failed', 'skipped', 'rejected', 'outdated', 'replaced', 'cancelled' ), true ) ) {
 			return new \WP_Error( 'seo_suite_ai_missing', __( 'Proposal not found.', 'seo-suite' ), array( 'status' => 404 ) );
 		}
-		$term = 'term' === $row['object_type'];
-		if ( ! Urls::can_edit( $term ? 'term' : 'post', $row['object_id'] ) ) {
+		$type = Queue::type( $row );
+		$term = 'term' === $type;
+		if ( ! Urls::can_edit( $type, $row['object_id'] ) ) {
 			return new \WP_Error( 'seo_suite_forbidden', __( 'You cannot edit this content.', 'seo-suite' ), array( 'status' => 403 ) );
 		}
 		// A new row keeps the history of the old one.
 		$keep = array_intersect_key( $row['payload'], array( 'fields' => 1, 'keyword' => 1 ) );
-		$id   = $term ? Term_Agent::enqueue( $row['object_id'], $keep ) : Queue::enqueue( $row['object_id'], 'manual', $keep );
+		if ( 'image' === $type ) {
+			$id = Image_Agent::enqueue( $row['object_id'], 'manual', array_intersect_key( $row['payload'], array( 'again' => 1 ) ) );
+		} else {
+			$id = $term ? Term_Agent::enqueue( $row['object_id'], $keep ) : Queue::enqueue( $row['object_id'], 'manual', $keep );
+		}
 		if ( ! $id ) {
 			return new \WP_Error( 'seo_suite_ai_notallowed', __( 'The AI agent is not enabled for this content type.', 'seo-suite' ), array( 'status' => 400 ) );
 		}
@@ -405,13 +414,16 @@ final class AI_Controller {
 		list( $rows ) = Store::search( array( 'pending' ), 1, 100 );
 		$applied      = 0;
 		foreach ( $rows as $row ) {
+			if ( 'image' === Queue::type( $row ) ) {
+				continue; // Image texts are accepted one image at a time, by a person who looked at it.
+			}
 			$keys = array();
 			foreach ( (array) ( isset( $row['payload']['items'] ) ? $row['payload']['items'] : array() ) as $i ) {
 				if ( 'pending' === $i['status'] && empty( $i['claims'] ) && ! Applier::is_content_key( $i['key'] ) ) {
 					$keys[] = $i['key'];
 				}
 			}
-			if ( $keys && Urls::can_edit( 'term' === $row['object_type'] ? 'term' : 'post', $row['object_id'] ) ) {
+			if ( $keys && Urls::can_edit( Queue::type( $row ), $row['object_id'] ) ) {
 				$res = Applier::apply( $row['id'], $keys );
 				if ( ! is_wp_error( $res ) ) {
 					$applied += $res['applied'];
@@ -419,6 +431,58 @@ final class AI_Controller {
 			}
 		}
 		return rest_ensure_response( array( 'applied' => $applied ) );
+	}
+
+	/* Image texts ------------------------------------------------------------- */
+
+	/** People who work with the AI and may edit this image. */
+	public function can_image( \WP_REST_Request $r ) {
+		$who = current_user_can( Capabilities::MANAGE ) || current_user_can( Capabilities::REVIEW ) || current_user_can( Capabilities::BULK );
+		return $who && current_user_can( 'edit_post', (int) $r['id'] );
+	}
+
+	/** Everything the image screen needs: switches, the texts now, and the newest suggestion. */
+	public function image_state( \WP_REST_Request $r ) {
+		$id    = (int) $r['id'];
+		$img   = Image_Agent::image( $id );
+		$row   = $img ? Store::latest( $id, 'image' ) : null;
+		$cache = $img ? Image_Agent::cached( $id ) : null;
+		return rest_ensure_response(
+			array(
+				'on'         => Gate::on(),
+				'feature'    => Image_Agent::on(),
+				'image'      => null !== $img,
+				'configured' => Settings::is_configured(),
+				'vision'     => Image_Agent::vision(),
+				'manage'     => current_user_can( Capabilities::MANAGE ),
+				'review'     => $this->can_review(),
+				'current'    => $img ? Image_Agent::current( $id ) : array(),
+				'limits'     => Image_Agent::LIMITS,
+				'proposal'   => $row ? $this->present( $row ) : null,
+				'cache'      => $cache ? array( 'at' => (int) $cache['at'], 'model' => (string) $cache['model'] ) : null,
+			)
+		);
+	}
+
+	/** Ask for suggestions now. A kept answer for the same file is shown without a new request. */
+	public function image_suggest( \WP_REST_Request $r ) {
+		$b   = (array) $r->get_json_params();
+		$res = Image_Agent::suggest( (int) $r['id'], ! empty( $b['again'] ) );
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		Audit::log( 'image_suggest', array( 'again' => ! empty( $b['again'] ), 'cached' => $res['cached'] ), 'image', (int) $r['id'] );
+		$state           = $this->image_state( $r )->get_data();
+		$state['cached'] = (bool) $res['cached'];
+		$state['nothing'] = 0 === (int) $res['id']; // The kept answer matches what is stored now.
+		return rest_ensure_response( $state );
+	}
+
+	/** Queue many images for the worker (Media Library bulk action). */
+	public function image_enqueue( \WP_REST_Request $r ) {
+		$b   = (array) $r->get_json_params();
+		$ids = isset( $b['ids'] ) && is_array( $b['ids'] ) ? array_slice( array_map( 'absint', $b['ids'] ), 0, 200 ) : array();
+		return rest_ensure_response( Image_Agent::enqueue_many( $ids ) );
 	}
 
 	public function log() {

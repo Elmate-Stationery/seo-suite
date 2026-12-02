@@ -319,6 +319,9 @@ final class Inventory {
 	/* Going through the site ---------------------------------------------------- */
 
 	public static function restart() {
+		if ( \SEO_Suite\AI\Gate::stopped() ) {
+			return;
+		}
 		update_option( self::CURSOR, array( 'post' => 0, 'term' => 0, 'done' => 0, 'started' => time() ), false );
 		self::step();
 	}
@@ -326,6 +329,9 @@ final class Inventory {
 	/** One slice. @return array{done:bool} */
 	public static function step( $limit = 300 ) {
 		global $wpdb;
+		if ( \SEO_Suite\AI\Gate::stopped() ) {
+			return array( 'done' => false, 'off' => true );
+		}
 		$c = get_option( self::CURSOR );
 		if ( ! is_array( $c ) ) {
 			$c = array( 'post' => 0, 'term' => 0, 'done' => 0, 'started' => time() );
